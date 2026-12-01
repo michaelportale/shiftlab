@@ -1,0 +1,29 @@
+# Changelog
+
+Newest first.
+
+## 2026-11-19 — LaunchAgent placeholder paths
+- The plist uses `/Users/YOU` placeholders; README and DAEMON.md say how to fill them in.
+
+## 2026-11-18 — Honest README status
+- README states real status: never run end to end; harness verified on a real iPhone, daemon not yet driven a phone, 50 unit tests with the phone mocked.
+- FINDINGS heading renamed to "Verified component by component".
+
+## 2026-09-17 — Fresh setup checklist, preflight, restore inventory
+- Added the fresh-setup checklist (Prepare with Supervise, skip restore, rely on iCloud) after finding that any post-setup restore reverts supervision.
+- Added `tools/preflight.sh` and `tools/inventory.py`, which generates a per-device restore checklist (the generated output is no longer tracked).
+
+## 2026-09-16 — Identifier redaction
+- History rewritten to redact device and organization identifiers from tracked files; config example uses placeholders.
+
+## 2026-09-16 — shiftd daemon
+- Added `shiftd`: config, state, profile builder, transport, engine, CLI, launchd agent and unit tests.
+- Decisions: locked shifts count a monotonic budget, reconcile is idempotent with stable profile identifiers, an unreachable phone is a retry not an error, only `transport.py` touches the phone.
+- Emergency exit is Mac-side `profile remove`; recovery and bundle-id references documented.
+
+## 2026-09-16 — ShiftLab verification harness and hardware findings
+- Added the `shiftlab` harness (phase 1 and phase 2) and the supervision runbook.
+- Phase 1 on an unsupervised iPhone 16 (iOS 26): profile install only stages and needs a tap; `blockedAppBundleIDs` is silently ignored; `PayloadRemovalDisallowed` buys one passcode prompt; uninstall over lockdown works with no prompt. Conclusion: supervision (and the erase) is required for unattended flips.
+- Keybag format resolved from pymobiledevice3 source; `tools/verify_keybag.py` replays the handshake offline; `.p12` conversion moved to Python after `openssl -clcerts` dropped the certificate.
+- After supervising, `profile install --keybag` installed silently, the profile had no Remove button, apps were hidden, and plain `profile remove` removed it from the Mac.
+- A Finder restore after supervising reverted supervision, which led to the fresh-setup path.
