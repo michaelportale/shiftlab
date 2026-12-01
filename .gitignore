@@ -20,3 +20,14 @@ results/
 !results/.gitkeep
 .Rhistory
 .DS_Store
+
+# docs allowlist: only these are tracked, working notes go in .work/
+docs/*
+!docs/ARCHITECTURE.md
+!docs/CHANGELOG.md
+!docs/BUNDLE-IDS.md
+!docs/DAEMON.md
+!docs/FINDINGS.md
+!docs/FRESH-SETUP-CHECKLIST.md
+!docs/RECOVERY.md
+!docs/SUPERVISION-RUNBOOK.md
