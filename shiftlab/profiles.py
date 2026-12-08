@@ -13,6 +13,7 @@ Two profiles matter:
 """
 from __future__ import annotations
 
+import datetime as _dt
 import plistlib
 import uuid
 from pathlib import Path
@@ -117,6 +118,50 @@ def enforce_profile(
         payloads=[restrictions],
         removal_disallowed=removal_disallowed,
     )
+
+
+def expiring_profile(
+    minutes: float, removal_disallowed: bool = False
+) -> tuple[bytes, _dt.datetime]:
+    """A profile that should delete itself after `minutes`.
+
+    RemovalDate and DurationUntilRemoval are top-level Configuration keys, both
+    optional, NEITHER supervised-only (unlike PayloadRemovalDisallowed eleven
+    lines above them in Apple's TopLevel.yaml, which is annotated supervised).
+    So this is testable on an unsupervised phone.
+
+    Apple's own diagnostic logging profiles set both keys and promise the user
+    "This profile will expire after 3 days", on the same manual-install path we
+    use. One unrebutted forum report says DurationUntilRemoval never fires. Set
+    both; if both are present iOS takes whichever yields the earliest date.
+    """
+    when = _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(minutes=minutes)
+    payload = {
+        "PayloadType": "com.apple.webClip.managed",
+        "PayloadVersion": 1,
+        "PayloadIdentifier": f"{BASE_ID}.expiry.webclip",
+        "PayloadUUID": _uuid(),
+        "PayloadDisplayName": "ShiftLab Expiry Test",
+        "URL": "https://example.com/shiftlab-expiry",
+        "Label": "Expiry Test",
+        "IsRemovable": False,
+        "FullScreen": False,
+    }
+    doc = {
+        "PayloadType": "Configuration",
+        "PayloadVersion": 1,
+        "PayloadIdentifier": f"{BASE_ID}.expiry",
+        "PayloadUUID": _uuid(),
+        "PayloadDisplayName": "ShiftLab Expiry Test",
+        "PayloadDescription": f"Should remove itself at {when.isoformat()}.",
+        "PayloadOrganization": "ShiftLab",
+        "PayloadScope": "System",
+        "PayloadRemovalDisallowed": bool(removal_disallowed),
+        "RemovalDate": when.replace(tzinfo=None),
+        "DurationUntilRemoval": float(minutes * 60),
+        "PayloadContent": [payload],
+    }
+    return plistlib.dumps(doc), when
 
 
 def identifier_for(name: str) -> str:
