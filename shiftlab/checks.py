@@ -589,6 +589,73 @@ def cleanup(ctx: dict) -> None:
     print(C.dim("  Settings > General > VPN & Device Management"))
 
 
+# ---------------------------------------------------------------------------
+# 12 - does a profile remove itself?
+# ---------------------------------------------------------------------------
+
+def check_12_expiry(ctx: dict) -> CheckResult:
+    r = CheckResult(
+        id="12",
+        title="Profile self-expiry (RemovalDate)",
+        question=(
+            "If iOS removes the profile by itself at 07:00, the morning half of "
+            "the schedule needs no Mac at all. Neither expiry key is supervised-"
+            "only, so this is testable right now on any phone."
+        ),
+    )
+    header(r.id, r.title, r.question)
+
+    minutes = float(ask_text("expire after how many minutes", "6"))
+    data, when = profiles.expiring_profile(minutes)
+    path = profiles.write(ARTIFACTS / "expiry.mobileconfig", data)
+    ident = profiles.identifier_for("expiry")
+
+    keybag = ctx.get("keybag")
+    args = PMD3 + ["profile", "install", str(path)]
+    if keybag:
+        args += ["--keybag", keybag]
+    r.record(run(args))
+
+    if not keybag:
+        print()
+        print(C.yellow("  Unsupervised, so accept it: Settings > Profile Downloaded > Install"))
+        pause("accepted?")
+
+    listing = r.record(run(PMD3 + ["profile", "list"], timeout=60, echo=False))
+    if ident not in listing.stdout:
+        return r.conclude(INCONCLUSIVE, "Profile did not install, nothing to test.")
+
+    local = when.astimezone()
+    print()
+    print(C.green(f"  installed. RemovalDate is {local.strftime('%H:%M:%S')} local."))
+    print()
+    print("  Now WAIT. Do not touch the phone. Come back a couple of minutes")
+    print("  after that time. Leave it locked, that is the realistic case.")
+    pause(f"press enter once it is past {local.strftime('%H:%M:%S')}")
+
+    after = r.record(run(PMD3 + ["profile", "list"], timeout=60, echo=False))
+    gone = ident not in after.stdout
+    r.observations["gone_from_profile_list"] = gone
+    visually = ask_yes_no("Is the 'Expiry Test' web clip gone from the Home Screen?")
+    r.observations["webclip_gone"] = visually
+
+    if gone:
+        return r.conclude(
+            PASS,
+            "iOS removed the profile on its own at RemovalDate.",
+            "The 07:00 unblock is free. Your Mac only has to act once a night, "
+            "at the start of the window. Next: confirm it still fires across a "
+            "reboot and across the phone being powered off over the removal time.",
+        )
+    r.record(run(PMD3 + ["profile", "remove", ident], timeout=60, echo=False))
+    return r.conclude(
+        FAIL,
+        "Still installed past RemovalDate.",
+        "Matches the unrebutted forum report. The Mac has to remove it at 07:00 "
+        "too, which doubles the scheduling burden and changes the host choice.",
+    )
+
+
 PHASE1 = [
     check_01_transport,
     check_02_inventory,
@@ -597,4 +664,5 @@ PHASE1 = [
     check_05_removability,
     check_06_supervision_gate,
     check_07_wireless,
+    check_12_expiry,
 ]

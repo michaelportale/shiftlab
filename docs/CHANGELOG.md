@@ -2,6 +2,9 @@
 
 Newest first.
 
+## 2026-12-08 — Profile self-expiry check
+- Phase 1 check 12 installs a web-clip profile with `RemovalDate` and `DurationUntilRemoval` a few minutes out and asks whether iOS removes it on its own. If it does, the 07:00 unblock needs no Mac. Neither key is supervised-only, so it runs on an unsupervised phone.
+
 ## 2026-11-19 — LaunchAgent placeholder paths
 - The plist uses `/Users/YOU` placeholders; README and DAEMON.md say how to fill them in.
 
