@@ -31,3 +31,5 @@ docs/*
 !docs/FRESH-SETUP-CHECKLIST.md
 !docs/RECOVERY.md
 !docs/SUPERVISION-RUNBOOK.md
+!docs/plans/
+!docs/adr/
