@@ -17,20 +17,20 @@
 
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/YOU/Personal-Projects/shiftlab/.venv/bin/python3</string>
+        <string>/Users/YOU/Projects/shiftlab/.venv/bin/python3</string>
         <string>-m</string>
         <string>shiftd</string>
         <string>reconcile</string>
     </array>
 
     <key>WorkingDirectory</key>
-    <string>/Users/YOU/Personal-Projects/shiftlab</string>
+    <string>/Users/YOU/Projects/shiftlab</string>
 
     <key>EnvironmentVariables</key>
     <dict>
         <!-- So `-m shiftd` resolves without installing the package. -->
         <key>PYTHONPATH</key>
-        <string>/Users/YOU/Personal-Projects/shiftlab</string>
+        <string>/Users/YOU/Projects/shiftlab</string>
         <key>PYTHONUNBUFFERED</key>
         <string>1</string>
     </dict>

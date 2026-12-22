@@ -2,35 +2,43 @@
 
 Newest first.
 
+## 2026-12-22 - Codex follows the Claude rules
+- Why: Codex had none of this repository's own deny rules or end-of-turn checks.
+- Codex now follows the same rules as Claude: `.codex/config.toml` runs `.claude/hooks/codex-guard.py`, which applies the deny list in `.claude/settings.json`, and the same Stop checks.
+- The Codex sandbox also denies signing and device key files.
+- Added an MIT `LICENSE`, and two research drafts from September in `docs/plans/`.
+- Corrected the README test count (51) and the old `Personal-Projects` paths.
+- Replaced em dashes in prose, comments and headings.
+
 ## 2026-12-21 - Shared Claude settings and Stop hook
 - Why: without a `CLAUDE.md`, Claude Code never loaded `AGENTS.md`, and nothing stopped an agent from reading device keys or ending a turn with failing tests.
 - Added `CLAUDE.md`, `.claude/settings.json` and a Stop hook that runs the unit suite on changed code.
 - `.gitignore` covers env files, scrap and personal agent files itself instead of relying on a global ignore file.
 - `tools/preflight.sh` exits if it cannot enter the repository folder.
 
-## 2026-12-08 — Profile self-expiry check
+## 2026-12-08 - Profile self-expiry check
 - Phase 1 check 12 installs a web-clip profile with `RemovalDate` and `DurationUntilRemoval` a few minutes out and asks whether iOS removes it on its own. If it does, the 07:00 unblock needs no Mac. Neither key is supervised-only, so it runs on an unsupervised phone.
 
-## 2026-11-19 — LaunchAgent placeholder paths
+## 2026-11-19 - LaunchAgent placeholder paths
 - The plist uses `/Users/YOU` placeholders; README and DAEMON.md say how to fill them in.
 
-## 2026-11-18 — Honest README status
+## 2026-11-18 - Honest README status
 - README states real status: never run end to end; harness verified on a real iPhone, daemon not yet driven a phone, 50 unit tests with the phone mocked.
 - FINDINGS heading renamed to "Verified component by component".
 
-## 2026-09-17 — Fresh setup checklist, preflight, restore inventory
+## 2026-09-17 - Fresh setup checklist, preflight, restore inventory
 - Added the fresh-setup checklist (Prepare with Supervise, skip restore, rely on iCloud) after finding that any post-setup restore reverts supervision.
 - Added `tools/preflight.sh` and `tools/inventory.py`, which generates a per-device restore checklist (the generated output is no longer tracked).
 
-## 2026-09-16 — Identifier redaction
+## 2026-09-16 - Identifier redaction
 - History rewritten to redact device and organization identifiers from tracked files; config example uses placeholders.
 
-## 2026-09-16 — shiftd daemon
+## 2026-09-16 - shiftd daemon
 - Added `shiftd`: config, state, profile builder, transport, engine, CLI, launchd agent and unit tests.
 - Decisions: locked shifts count a monotonic budget, reconcile is idempotent with stable profile identifiers, an unreachable phone is a retry not an error, only `transport.py` touches the phone.
 - Emergency exit is Mac-side `profile remove`; recovery and bundle-id references documented.
 
-## 2026-09-16 — ShiftLab verification harness and hardware findings
+## 2026-09-16 - ShiftLab verification harness and hardware findings
 - Added the `shiftlab` harness (phase 1 and phase 2) and the supervision runbook.
 - Phase 1 on an unsupervised iPhone 16 (iOS 26): profile install only stages and needs a tap; `blockedAppBundleIDs` is silently ignored; `PayloadRemovalDisallowed` buys one passcode prompt; uninstall over lockdown works with no prompt. Conclusion: supervision (and the erase) is required for unattended flips.
 - Keybag format resolved from pymobiledevice3 source; `tools/verify_keybag.py` replays the handshake offline; `.p12` conversion moved to Python after `openssl -clcerts` dropped the certificate.

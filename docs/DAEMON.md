@@ -135,7 +135,7 @@ Every line is `event=<name> key=value`, so `grep 'event=reconcile.install'` and
 ## Install
 
 ```sh
-cd ~/Personal-Projects/shiftlab
+cd ~/Projects/shiftlab
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 
