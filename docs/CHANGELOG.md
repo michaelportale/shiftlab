@@ -2,6 +2,12 @@
 
 Newest first.
 
+## 2026-12-21 - Shared Claude settings and Stop hook
+- Why: without a `CLAUDE.md`, Claude Code never loaded `AGENTS.md`, and nothing stopped an agent from reading device keys or ending a turn with failing tests.
+- Added `CLAUDE.md`, `.claude/settings.json` and a Stop hook that runs the unit suite on changed code.
+- `.gitignore` covers env files, scrap and personal agent files itself instead of relying on a global ignore file.
+- `tools/preflight.sh` exits if it cannot enter the repository folder.
+
 ## 2026-12-08 — Profile self-expiry check
 - Phase 1 check 12 installs a web-clip profile with `RemovalDate` and `DurationUntilRemoval` a few minutes out and asks whether iOS removes it on its own. If it does, the 07:00 unblock needs no Mac. Neither key is supervised-only, so it runs on an unsupervised phone.
 

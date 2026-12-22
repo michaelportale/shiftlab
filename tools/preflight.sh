@@ -2,7 +2,7 @@
 # Pre-erase checks that can be answered from the Mac.
 # Run from your own Terminal with the venv active and the phone plugged in.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 blue()  { printf '\033[36m%s\033[0m\n' "$1"; }
 warn()  { printf '\033[33m  ! %s\033[0m\n' "$1"; }
