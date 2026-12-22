@@ -8,7 +8,7 @@ one Mac.
 In progress. It has never run end to end. The verification harness has been
 run against a real iPhone, and the pieces it checks work there: silent profile
 install, hiding blocked apps, and removing the profile from the Mac (see
-`docs/FINDINGS.md`). The daemon has not yet driven a phone. The 50 unit tests
+`docs/FINDINGS.md`). The daemon has not yet driven a phone. The 51 unit tests
 pass with the phone mocked.
 
 Shift does not use Apple's Screen Time API. It enrolls the phone in supervised

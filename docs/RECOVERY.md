@@ -33,7 +33,7 @@ Remove the profile by hand from the Mac.
 ### Find the profile
 
 ```sh
-cd ~/Personal-Projects/shiftlab && source .venv/bin/activate
+cd ~/Projects/shiftlab && source .venv/bin/activate
 pymobiledevice3 profile list
 ```
 
