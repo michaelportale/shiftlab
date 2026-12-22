@@ -93,7 +93,7 @@ LaunchAgent setup is in `DAEMON.md`.
 ## Agent tooling
 - `CLAUDE.md` imports `AGENTS.md`, so Claude Code and other agents read the same rules.
 - `.claude/settings.json` (shared) denies reading device keys, `results/` and env files, and running `launchctl`, `pymobiledevice3` or `tools/preflight.sh`: anything that touches the phone stays with the owner. Personal overrides go in the git-ignored `.claude/settings.local.json`.
-- `Stop` runs `.claude/hooks/stop-checks.sh` on everything the branch changed since `origin/main`: a syntax check and the full unit suite for Python, `bash -n` and shellcheck for shell. A failure goes back to Claude.
+- `Stop` runs `.claude/hooks/stop-checks.sh` on everything the branch changed since `origin/main`: a syntax check and the full unit suite for Python, `bash -n` and shellcheck for shell. A failure goes back to Claude once. If it still fails on the next stop, or a check was skipped, the user sees a warning.
 
 ## Further reading (operational docs)
 
