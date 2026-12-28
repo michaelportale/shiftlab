@@ -133,8 +133,9 @@ def schedule_remaining(rule: Rule, now: datetime) -> Optional[float]:
             continue
         start = datetime.combine(start_day, datetime.min.time()) + timedelta(minutes=rule.start_min)
         end = start + length
-        if start <= now < end:
-            return (end - now).total_seconds()
+        now_ts = now.timestamp()
+        if start.timestamp() <= now_ts < end.timestamp():
+            return end.timestamp() - now_ts
     return None
 
 
@@ -219,6 +220,7 @@ class Engine:
         flag as defaults. `shiftd shift social --for 90m` works straight off a
         blocklist.
         """
+        self.store.tick(self.config.daemon.clock_jump_tolerance_s)
         held = self.store.locked_hold()
         if held is not None:
             raise LockedShiftActive(held, held.remaining_s)

@@ -6,10 +6,13 @@ minute forever without stacking profiles, and a phone that is not there.
 """
 from __future__ import annotations
 
+import os
 import tempfile
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 from shiftd import profiles
 from shiftd.engine import Engine, EngineError, LockedShiftActive, schedule_remaining
@@ -349,6 +352,30 @@ class TestManualShifts(EngineTestCase):
         self.clock.advance(1800)  # 12:30, workday window over anyway
         report = engine.reconcile()
         self.assertEqual(report.target.blocklist, "games")
+
+    def test_time_before_the_shift_started_is_not_charged_to_it(self):
+        engine = self.build(rules=[], at="2026-09-15 12:00")
+        engine.reconcile()
+        self.clock.advance(2 * 3600)
+        engine.start("social", duration_s=90 * 60, locked=True)
+        engine.reconcile()
+        self.assertEqual(engine.store.current.remaining_s, 90 * 60)
+
+
+class TestClockChanges(EngineTestCase):
+    def setUp(self):
+        self.addCleanup(time.tzset)
+        patcher = mock.patch.dict(os.environ, {"TZ": "America/New_York"})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        time.tzset()
+        self.sleep = make_config([SLEEP_RULE]).rule("sleep")
+
+    def test_window_is_an_hour_shorter_when_clocks_go_forward(self):
+        self.assertEqual(schedule_remaining(self.sleep, local("2026-03-07 22:30")), 7.5 * 3600)
+
+    def test_window_is_an_hour_longer_when_clocks_go_back(self):
+        self.assertEqual(schedule_remaining(self.sleep, local("2026-10-31 22:30")), 9.5 * 3600)
 
 
 class TestDryRun(EngineTestCase):
