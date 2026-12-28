@@ -145,10 +145,6 @@ def parse_days(value: Any, where: str) -> Tuple[str, ...]:
     return tuple(sorted(set(out), key=lambda d: _DAY_INDEX[d]))
 
 
-def day_index(name: str) -> int:
-    return _DAY_INDEX[name]
-
-
 def expand_path(value: Any, where: str) -> Path:
     if not isinstance(value, str) or not value.strip():
         raise ConfigError(f"{where}: expected a filesystem path, got {value!r}")
@@ -213,16 +209,11 @@ class Rule:
 class DaemonSettings:
     state_file: Path = DEFAULT_STATE_PATH
     log_file: Path = DEFAULT_LOG_PATH
-    # Re-push the profile when the phone reappears with it missing. Turning this
-    # off makes unplugging the phone a bypass, so it defaults on.
-    reassert: bool = True
     # Seconds of wall-clock drift against the monotonic clock before a tick is
     # logged as a clock jump. Normal NTP correction is well under this.
     clock_jump_tolerance_s: int = 120
-    # A locked shift refuses to end early. This is the only escape hatch and it
-    # is deliberately awkward: the phrase has to be typed exactly.
-    override_phrase: str = "break the commitment"
     profile_removal_disallowed: bool = True
+    removal_password: str = ""
     organization: str = "shiftd"
 
 
@@ -303,10 +294,10 @@ def parse_config(data: Dict[str, Any], source_path: Optional[Path] = None) -> Co
                 f"[device].keybag: {keybag} does not exist. Export the supervision "
                 "identity from Apple Configurator (File > Export > Supervision Identity)."
             )
+        _check_keybag(keybag)
     else:
         warnings.append(
-            "[device].keybag is unset. Installs will be attempted unsupervised, which "
-            "means iOS will park the profile in Settings waiting for a tap."
+            "[device].keybag is unset; nothing can be blocked without a supervision keybag."
         )
 
     device_name = device.get("name", "iPhone")
@@ -349,7 +340,23 @@ def parse_config(data: Dict[str, Any], source_path: Optional[Path] = None) -> Co
         warnings.append("no [[rules]] defined; only ad hoc `shiftd shift` will do anything")
 
     daemon_table = _require_table(data, "daemon")
+    known_daemon = {
+        "state_file",
+        "log_file",
+        "clock_jump_tolerance_s",
+        "profile_removal_disallowed",
+        "removal_password",
+        "organization",
+    }
+    for key in sorted(set(daemon_table) - known_daemon):
+        warnings.append(f"[daemon]: unknown key {key!r}, ignored")
     defaults = DaemonSettings()
+    raw_removal_password = daemon_table.get("removal_password", defaults.removal_password)
+    removal_password = (
+        ""
+        if raw_removal_password == ""
+        else _string(raw_removal_password, "[daemon].removal_password")
+    )
     daemon = DaemonSettings(
         state_file=expand_path(
             daemon_table.get("state_file", str(defaults.state_file)), "[daemon].state_file"
@@ -357,14 +364,9 @@ def parse_config(data: Dict[str, Any], source_path: Optional[Path] = None) -> Co
         log_file=expand_path(
             daemon_table.get("log_file", str(defaults.log_file)), "[daemon].log_file"
         ),
-        reassert=_bool(daemon_table, "reassert", "[daemon]", defaults.reassert),
         clock_jump_tolerance_s=_positive_int(
             daemon_table.get("clock_jump_tolerance_s", defaults.clock_jump_tolerance_s),
             "[daemon].clock_jump_tolerance_s",
-        ),
-        override_phrase=_string(
-            daemon_table.get("override_phrase", defaults.override_phrase),
-            "[daemon].override_phrase",
         ),
         profile_removal_disallowed=_bool(
             daemon_table,
@@ -372,6 +374,7 @@ def parse_config(data: Dict[str, Any], source_path: Optional[Path] = None) -> Co
             "[daemon]",
             defaults.profile_removal_disallowed,
         ),
+        removal_password=removal_password,
         organization=_string(
             daemon_table.get("organization", defaults.organization), "[daemon].organization"
         ),
@@ -391,6 +394,26 @@ def parse_config(data: Dict[str, Any], source_path: Optional[Path] = None) -> Co
         source_path=source_path,
         warnings=tuple(warnings),
     )
+
+
+def _check_keybag(path: Path) -> None:
+    try:
+        text = path.read_bytes().decode("ascii", errors="ignore")
+    except OSError as exc:
+        raise ConfigError(f"[device].keybag: cannot read {path}: {exc}") from exc
+    hint = (
+        "Convert the .p12 with `python tools/make_keybag.py` and check it "
+        "with `python tools/verify_keybag.py`."
+    )
+    if "ENCRYPTED" in text:
+        raise ConfigError(
+            f"[device].keybag: {path} contains an encrypted key; the keybag must be unencrypted. {hint}"
+        )
+    if "PRIVATE KEY-----" not in text or "-----BEGIN CERTIFICATE-----" not in text:
+        raise ConfigError(
+            f"[device].keybag: {path} must be a PEM file with an unencrypted private key "
+            f"and its certificate. {hint}"
+        )
 
 
 def _string(value: Any, where: str) -> str:

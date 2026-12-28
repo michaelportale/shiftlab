@@ -26,13 +26,16 @@ as a clock jump in the history whether or not it changes the outcome.
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
+import sys
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional, Sequence
 
 from . import log
 
@@ -69,13 +72,6 @@ class SystemClock:
         except (AttributeError, OSError):  # pragma: no cover - platform dependent
             return time.monotonic()
 
-    def mono_source(self) -> str:
-        try:
-            time.clock_gettime(time.CLOCK_MONOTONIC)
-            return "CLOCK_MONOTONIC"
-        except (AttributeError, OSError):  # pragma: no cover - platform dependent
-            return "time.monotonic"
-
 
 @dataclass
 class ClockTick:
@@ -101,6 +97,10 @@ class Shift:
     kind: str
     locked: bool
     profile_identifier: str
+    bundle_ids: List[str] = field(default_factory=list)
+    # Removal settings a locked shift started with. None until recorded.
+    removal_disallowed: Optional[bool] = None
+    removal_password_hash: Optional[str] = None
     content_hash: str = ""
     started_at: float = 0.0
     ends_at: Optional[float] = None
@@ -146,6 +146,7 @@ class State:
     version: int = STATE_VERSION
     current: Optional[Shift] = None
     clock: ClockState = field(default_factory=ClockState)
+    skipped: Dict[str, float] = field(default_factory=dict)
     history: List[Dict[str, Any]] = field(default_factory=list)
     updated_at: float = 0.0
 
@@ -154,6 +155,7 @@ class State:
             "version": self.version,
             "current": self.current.to_dict() if self.current else None,
             "clock": asdict(self.clock),
+            "skipped": dict(self.skipped),
             "history": self.history[-HISTORY_LIMIT:],
             "updated_at": self.updated_at,
             "updated_at_iso": iso(self.updated_at),
@@ -168,6 +170,7 @@ class State:
             version=int(data.get("version", STATE_VERSION)),
             current=Shift.from_dict(current) if isinstance(current, dict) else None,
             clock=ClockState(**{k: v for k, v in clock_raw.items() if k in clock_fields}),
+            skipped={str(k): float(v) for k, v in (data.get("skipped") or {}).items()},
             history=list(data.get("history") or []),
             updated_at=float(data.get("updated_at") or 0.0),
         )
@@ -189,6 +192,22 @@ class StateStore:
 
     # -- persistence -------------------------------------------------------
 
+    @contextlib.contextmanager
+    def lock(self) -> Iterator[None]:
+        """Hold an exclusive flock on `<state>.lock` for the duration of a command."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = self.path.with_suffix(self.path.suffix + ".lock")
+        with open(lock_path, "a+") as handle:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print("waiting for another shiftd command to finish", file=sys.stderr)
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
     def load(self) -> State:
         if not self.path.exists():
             self.state = State()
@@ -202,6 +221,11 @@ class StateStore:
             # Corrupt state ends any active shift, including a locked one. That is
             # a real hole and it is documented in docs/DAEMON.md. Keep the file so
             # it can be inspected rather than overwriting the evidence.
+            if self.read_only:
+                _LOG.error(log.kv("state.corrupt", path=str(self.path), backup="-", error=str(exc)))
+                self.state = State()
+                self.loaded_from_disk = False
+                return self.state
             backup = self.path.with_suffix(self.path.suffix + f".corrupt-{int(time.time())}")
             try:
                 self.path.replace(backup)
@@ -316,6 +340,7 @@ class StateStore:
         profile_identifier: str,
         duration_s: Optional[float],
         content_hash: str = "",
+        bundle_ids: Sequence[str] = (),
     ) -> Shift:
         now = self.clock.wall()
         shift = Shift(
@@ -324,6 +349,7 @@ class StateStore:
             kind=kind,
             locked=locked,
             profile_identifier=profile_identifier,
+            bundle_ids=sorted(set(bundle_ids)),
             content_hash=content_hash,
             started_at=now,
             ends_at=(now + duration_s) if duration_s is not None else None,

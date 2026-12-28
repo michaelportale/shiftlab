@@ -15,11 +15,12 @@ locked shift is active.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, Dict, List, Optional
 
 from . import __version__, log, profiles
 from .config import (
@@ -39,6 +40,8 @@ EXIT_OK = 0
 EXIT_FAIL = 1
 EXIT_CONFIG = 2
 EXIT_LOCKED = 3
+
+MUTATING = ("shift", "unshift", "reconcile")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -93,8 +96,8 @@ def _engine(args: argparse.Namespace, config: Config) -> Engine:
     log.setup(config.daemon.log_file, verbose=args.verbose)
     state_path = args.state or config.daemon.state_file
     clock = SystemClock()
-    store = StateStore(state_path, clock=clock, read_only=bool(args.dry_run))
-    store.load()
+    read_only = bool(args.dry_run) or args.command not in MUTATING
+    store = StateStore(state_path, clock=clock, read_only=read_only)
     transport = Transport(udid=config.udid, keybag=config.keybag, dry_run=bool(args.dry_run))
     return Engine(config, store, transport, clock=clock)
 
@@ -151,11 +154,15 @@ def cmd_shift(args: argparse.Namespace, engine: Engine) -> int:
 
 
 def cmd_unshift(args: argparse.Namespace, engine: Engine) -> int:
+    window = engine.active_schedule()
     shift = engine.unshift()
-    if shift is None:
+    if shift is not None:
+        print(f"ended {shift.blocklist} (rule '{shift.rule}')")
+    elif window is not None and not window[0].locked:
+        print(f"skipped the rest of '{window[0].name}'")
+    else:
         print("nothing to unshift")
-        return EXIT_OK
-    print(f"ended {shift.blocklist} (rule '{shift.rule}')")
+    # Always reconcile: it is what saves the skipped window.
     report = engine.reconcile(dry_run=bool(args.dry_run))
     print(report.render())
     return EXIT_OK if report.ok else EXIT_FAIL
@@ -212,6 +219,9 @@ def cmd_doctor(args: argparse.Namespace, engine: Engine) -> int:
     problems = 0
 
     def line(label: str, ok: Optional[bool], detail: str = "") -> None:
+        nonlocal problems
+        if ok is False:
+            problems += 1
         mark = {True: "ok  ", False: "FAIL", None: "??  "}[ok]
         print(f"[{mark}] {label}" + (f": {detail}" if detail else ""))
 
@@ -222,24 +232,11 @@ def cmd_doctor(args: argparse.Namespace, engine: Engine) -> int:
         py_ok if backend == "none" else (py_ok or None),
         f"{sys.version_info.major}.{sys.version_info.minor} ({sys.executable})",
     )
-    if not py_ok and backend == "none":
-        problems += 1
     line("toml backend", backend != "none", backend)
-    if backend == "none":
-        problems += 1
     line("config", True, str(config.source_path))
     for warning in config.warnings:
         line("config warning", None, warning)
-    line("keybag", config.keybag is not None, str(config.keybag or "unset, installs will prompt"))
-
-    try:
-        import pymobiledevice3  # type: ignore
-
-        version = getattr(pymobiledevice3, "__version__", "unknown")
-        line("pymobiledevice3 import", True, f"version {version}")
-    except ImportError as exc:
-        problems += 1
-        line("pymobiledevice3 import", False, str(exc))
+    line("keybag", config.keybag is not None, str(config.keybag or "unset, nothing can be blocked"))
 
     try:
         probe = subprocess.run(
@@ -272,26 +269,26 @@ def cmd_doctor(args: argparse.Namespace, engine: Engine) -> int:
         if supervised.ok and supervised.data is True:
             line("supervised", True, "blockedAppBundleIDs will be honored")
         elif supervised.ok and supervised.data is False:
-            problems += 1
-            line("supervised", False, "unsupervised: app blocking payloads get rejected")
+            line("supervised", False, "unsupervised: iOS accepts the profile and ignores it")
+        elif supervised.unreachable:
+            line("supervised", None, supervised.summary())
         else:
-            line("supervised", None, "could not read IsSupervised")
-    else:
+            line("supervised", False, supervised.summary())
+    elif info.unreachable:
         # Not a failure. The phone is off the network most of the day.
         line("device reachable", None, info.summary())
-
-    listing = engine.transport.list_profiles()
-    if listing.ok:
-        ours = [
-            identifier
-            for identifier in (
-                entry.get("PayloadIdentifier", "") for entry in (listing.data or [])
-            )
-            if identifier.startswith(profiles.BASE_ID)
-        ]
-        line("shiftd profiles on device", True, ", ".join(ours) if ours else "none")
     else:
-        line("profile list", None, listing.summary())
+        line("device reachable", False, info.summary())
+
+    if not info.unreachable:
+        listing = engine.transport.list_profiles()
+        if listing.ok:
+            ours = [i for i in (listing.data or []) if i.startswith(profiles.BASE_ID)]
+            line("shiftd profiles on device", True, ", ".join(ours) if ours else "none")
+        elif listing.unreachable:
+            line("profile list", None, listing.summary())
+        else:
+            line("profile list", False, listing.summary())
 
     try:
         loaded = subprocess.run(
@@ -303,6 +300,16 @@ def cmd_doctor(args: argparse.Namespace, engine: Engine) -> int:
         line("launchd agent", None, "launchctl not available")
 
     return EXIT_OK if problems == 0 else EXIT_FAIL
+
+
+COMMANDS: Dict[str, Callable[[argparse.Namespace, Engine], int]] = {
+    "status": cmd_status,
+    "shift": cmd_shift,
+    "unshift": cmd_unshift,
+    "schedule": cmd_schedule_list,
+    "reconcile": cmd_reconcile,
+    "doctor": cmd_doctor,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -317,23 +324,20 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"config error: {exc}", file=sys.stderr)
         return EXIT_CONFIG
 
+    handler = COMMANDS.get(args.command)
+    if handler is None:
+        print(f"unknown command {args.command!r}", file=sys.stderr)
+        return EXIT_FAIL
+
     engine = _engine(args, config)
     if args.dry_run:
         print("dry run: nothing will be written to the phone or to the state file")
 
+    guard = contextlib.nullcontext() if engine.store.read_only else engine.store.lock()
     try:
-        if args.command == "status":
-            return cmd_status(args, engine)
-        if args.command == "shift":
-            return cmd_shift(args, engine)
-        if args.command == "unshift":
-            return cmd_unshift(args, engine)
-        if args.command == "schedule":
-            return cmd_schedule_list(args, engine)
-        if args.command == "reconcile":
-            return cmd_reconcile(args, engine)
-        if args.command == "doctor":
-            return cmd_doctor(args, engine)
+        with guard:
+            engine.store.load()
+            return handler(args, engine)
     except LockedShiftActive as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return EXIT_LOCKED
@@ -342,6 +346,3 @@ def main(argv: Optional[List[str]] = None) -> int:
         return EXIT_FAIL
     except KeyboardInterrupt:
         return EXIT_FAIL
-
-    print(f"unknown command {args.command!r}", file=sys.stderr)
-    return EXIT_FAIL

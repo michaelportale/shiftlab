@@ -30,21 +30,18 @@ something you need right now. Commands first, reasoning after.
 The daemon is wedged, uninstalled, mid-refactor, or you just do not trust it.
 Remove the profile by hand from the Mac.
 
-### Find the profile
-
 ```sh
 cd ~/Projects/shiftlab && source .venv/bin/activate
-pymobiledevice3 profile list
+launchctl bootout gui/$(id -u)/com.shiftd.agent     # or the next pass puts it back
+rm ~/.local/state/shiftd/state.json                 # release the lock ([daemon].state_file)
+pymobiledevice3 profile list | grep -o 'com\.shiftd\.block\.[A-Za-z0-9._-]*' | sort -u
+pymobiledevice3 profile remove com.shiftd.block.<blocklist>    # an id printed above
+pymobiledevice3 profile list                        # check it is gone
 ```
 
-This returns the installed profiles with their `PayloadIdentifier` values. Find
-the one the daemon installs.
-
-### Remove it
-
-```sh
-pymobiledevice3 profile remove com.yourdomain.shift.block
-```
+`profile remove` prints nothing and exits 0 even when the id is wrong. Only the
+second list proves it worked. If bootout says the agent is not loaded, carry on.
+Loading the agent again during a schedule window starts that shift again.
 
 **The argument is the `PayloadIdentifier`, not a filename and not the
 `PayloadDisplayName`.** This is the single most common mistake under pressure.
@@ -55,27 +52,16 @@ Icons come back within a few seconds. No reboot needed.
 
 ### If removal is refused
 
-If the profile carries `PayloadRemovalDisallowed`, removal may require the
-supervision keybag. The CLI signature for `remove` on current pymobiledevice3
-takes only the identifier and has no `--keybag` option, unlike `install`:
+Plain `profile remove` without a keybag was verified against a
+`PayloadRemovalDisallowed` profile on a supervised phone on 2026-09-16 (see
+[FINDINGS.md](FINDINGS.md#emergency-exit-confirmed)). The CLI signature for
+`remove` on current pymobiledevice3 takes only the identifier and has no
+`--keybag` option, unlike `install`:
 
 ```
 profile install  <profiles...> [--keybag PATH]
 profile remove   <name>
 ```
-
-**Unverified, and you should test this deliberately rather than discover it on
-a bad day:** whether an unkeybagged `profile remove` succeeds against a profile
-installed with `PayloadRemovalDisallowed: true` on a supervised device. This is
-exactly what ShiftLab check 10 measures. Run it and write the answer here:
-
-```
-profile remove against PayloadRemovalDisallowed profile:  [ ] works  [ ] refused
-tested on iOS ____  pymobiledevice3 ____  date ________
-```
-
-If it is refused, your only Mac-side removal path needs the keybag, and section
-3 becomes much more important.
 
 Check your installed CLI before trusting any flag in this document:
 
@@ -124,8 +110,10 @@ Your options are, in increasing order of pain:
    password manager or backup.** Install Apple Configurator and
    pymobiledevice3, import the identity, remove the profile. This is a
    one-hour fix and it is why section 3 and the checklist exist.
-2. **Removal password, if you built one in.** See below. Removes the profile
-   from the phone itself with no computer at all.
+2. **Removal password, if you set `[daemon].removal_password` before the Mac
+   died.** Remove the profile on the phone in Settings > General > VPN & Device
+   Management by entering the password. See below; note that this is unproven
+   against a real phone until tested on hardware.
 3. **Erase All Content and Settings** on the phone. Wipes it, drops
    supervision, restore from backup. Half a day. See section 7.
 4. **Wait.** If the shift schedule has an unblocked window, the phone is only
@@ -409,16 +397,16 @@ carries `PayloadRemovalDisallowed`.
 Remove strays one at a time by identifier:
 
 ```sh
-pymobiledevice3 profile remove com.yourdomain.shift.block.20260914
+pymobiledevice3 profile remove com.shiftd.block.<blocklist>
 ```
 
 Scripted sweep of everything matching your prefix. Read the list first, then
 run it:
 
 ```sh
-pymobiledevice3 profile list | grep -o 'com\.yourdomain\.shift[^"]*' | sort -u
+pymobiledevice3 profile list | grep -o 'com\.shiftd\.block\.[A-Za-z0-9._-]*' | sort -u
 # eyeball that list, then:
-pymobiledevice3 profile list | grep -o 'com\.yourdomain\.shift[^"]*' | sort -u \
+pymobiledevice3 profile list | grep -o 'com\.shiftd\.block\.[A-Za-z0-9._-]*' | sort -u \
   | while read -r id; do echo "removing $id"; pymobiledevice3 profile remove "$id"; done
 ```
 
@@ -437,27 +425,19 @@ Two clocks matter and they fail differently.
 
 ### The Mac's clock
 
-The daemon decides what should be installed by reading local time. Set the Mac's
-clock forward past the end of a shift and the next reconcile removes the
-profile. This is a complete bypass and it takes about fifteen seconds.
+Moving the Mac's clock forward does not end a locked shift: `shiftd` counts
+down locked shifts against the monotonic clock (`CLOCK_MONOTONIC`), not the
+wall clock, and logs the disagreement as `clock.jump`.
 
-Worth mitigating only in proportion to how much you want to defend against
-yourself. The cheap and effective version:
+The exception is a reboot combined with a clock change: monotonic time resets
+at boot, so after a reboot the daemon has to credit the wall-clock gap (see
+[DAEMON.md](DAEMON.md#the-locked-shift-guarantee)). Keeping network time on
+prevents accidental drift:
 
 ```sh
 sudo systemsetup -setusingnetworktime on
 sudo systemsetup -getnetworktimeserver
 ```
-
-Then have the daemon sanity-check on every reconcile:
-
-- Compare `time.time()` against an independent network source. An HTTPS `Date`
-  header from any server you do not control is enough and needs no NTP client.
-- If local time and network time disagree by more than a small threshold,
-  **refuse to unblock** and log. Fail closed, consistent with section 4.
-- Track a monotonic clock alongside wall time. A large wall-clock jump with a
-  small monotonic delta is a clock change, not elapsed time. This catches the
-  manipulation directly.
 
 Do not over-engineer it. Anyone who edits the daemon's source can bypass it
 anyway, and you have root on the machine. The check exists to make the bypass a

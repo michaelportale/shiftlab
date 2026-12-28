@@ -6,6 +6,7 @@ tomllib does not exist.
 """
 from __future__ import annotations
 
+import plistlib
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
@@ -27,9 +28,6 @@ class FakeClock:
 
     def mono(self) -> float:
         return self._mono
-
-    def mono_source(self) -> str:
-        return "fake"
 
     def advance(self, seconds: float) -> None:
         """Time passes normally: both clocks move together."""
@@ -59,12 +57,12 @@ class FakeTransport:
     def __init__(self, reachable: bool = True, installed: Optional[Set[str]] = None):
         self.reachable_flag = reachable
         self.installed: Set[str] = set(installed or set())
+        self.contents: Dict[str, bytes] = {}
         self.calls: List[str] = []
         self.installs: List[str] = []
         self.removals: List[str] = []
-        self.last_via = "fake"
-        self.last_binding = "fake"
         self.dry_run = False
+        self.lies = False
         # Set to force real (non unreachable) failures.
         self.fail_install: Optional[str] = None
         self.fail_list: Optional[str] = None
@@ -97,28 +95,35 @@ class FakeTransport:
             return self._unreachable()
         if self.fail_list:
             return TransportResult(False, "fake", None, self.fail_list)
-        return TransportResult(
-            True, "fake", [{"PayloadIdentifier": ident} for ident in sorted(self.installed)]
-        )
+        return TransportResult(True, "fake", {i: self._uuid(i) for i in sorted(self.installed)})
 
-    def install_profile(self, path: Path, keybag: Optional[Path] = None) -> TransportResult:
+    def _uuid(self, identifier: str) -> str:
+        data = self.contents.get(identifier)
+        return plistlib.loads(data)["PayloadUUID"] if data else ""
+
+    def install_profile(self, path: Path) -> TransportResult:
         self.calls.append("install_profile")
         if not self.reachable_flag:
             return self._unreachable()
         if self.fail_install:
             return TransportResult(False, "fake", None, self.fail_install)
         identifier = _identifier_from_path(path)
-        self.installed.add(identifier)
         self.installs.append(identifier)
-        return TransportResult(True, "fake", binding="fake.install")
+        if not self.lies:
+            self.installed.add(identifier)
+            if Path(path).exists():
+                self.contents[identifier] = Path(path).read_bytes()
+        return TransportResult(True, "fake")
 
     def remove_profile(self, identifier: str) -> TransportResult:
         self.calls.append("remove_profile")
         if not self.reachable_flag:
             return self._unreachable()
-        self.installed.discard(identifier)
         self.removals.append(identifier)
-        return TransportResult(True, "fake", binding="fake.remove")
+        if not self.lies:
+            self.installed.discard(identifier)
+            self.contents.pop(identifier, None)
+        return TransportResult(True, "fake")
 
     def is_supervised(self) -> TransportResult:
         return TransportResult(True, "fake", True)

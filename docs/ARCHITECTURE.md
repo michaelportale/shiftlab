@@ -19,7 +19,7 @@ shiftlab/   verification harness (interactive, shells out to the pymobiledevice3
 shiftd/     daemon: schedule, state, reconcile, one pass per minute under launchd
 tools/      keybag conversion/verification, preflight checks, app inventory
 launchd/    LaunchAgent plist template (paths use /Users/YOU placeholders)
-tests/      unittest suite for shiftd (engine, state) with a fake transport
+tests/      unittest suite for shiftd (engine, state, config, transport, profiles, CLI) with a fake transport
 ```
 
 ### shiftlab (harness)
@@ -35,12 +35,15 @@ tests/      unittest suite for shiftd (engine, state) with a fake transport
   `reconcile`). `config.py` loads and strictly validates TOML.
 - `engine.py` `reconcile()` derives desired state from config, state and clock
   and moves the phone one step toward it.
-- `state.py` persists the current shift in one atomically written JSON file.
+- `state.py` persists the current shift in one atomically written JSON file,
+  locked from load to save for mutating commands.
 - `profiles.py` builds the `com.apple.applicationaccess` `.mobileconfig` with
-  `blockedAppBundleIDs`; identifiers and UUIDs are derived from the blocklist
-  name so install is an upsert.
-- `transport.py` is the only module that talks to the phone: library first,
-  CLI fallback; returns results instead of raising for an unreachable phone.
+  `blockedAppBundleIDs`; identifiers are derived from the blocklist name so
+  install is an upsert, and the top level UUID from the content so the phone
+  reports which version it has.
+- `transport.py` is the only module that talks to the phone: one pymobiledevice3
+  command per operation, confirmed by listing profiles again; returns results
+  instead of raising for an unreachable phone.
 
 ## Data flow
 
@@ -74,6 +77,8 @@ tests/      unittest suite for shiftd (engine, state) with a fake transport
   an unreachable phone is a normal retry condition.
 - Exit code 0 from the pymobiledevice3 CLI is not evidence (uninstall of a
   nonexistent id and unsupervised profile install both exit 0).
+- Pin `pymobiledevice3==11.12.5`: `transport.py` matches this version's CLI
+  flags, JSON shapes and error text.
 - Pin `cryptography<52`: Apple `.p12` files parse only via a BER fallback that
   may become an error.
 
@@ -84,7 +89,7 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 python3 -m unittest discover -s tests     # shiftd tests, phone mocked
 python -m shiftlab [--phase 2] [--only NN] # harness, needs the phone
-python -m shiftd doctor | status | reconcile --dry-run
+python -m shiftd doctor | status | --dry-run reconcile
 ```
 
 Config: copy `shiftd/config.example.toml` to `~/.config/shiftd/config.toml`.

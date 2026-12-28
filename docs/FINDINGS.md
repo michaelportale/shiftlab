@@ -316,10 +316,11 @@ Plain `profile remove`, no keybag, removed a profile carrying
 
 **This is the asymmetry the design rests on.** The phone cannot undo a shift.
 The Mac can, with one command and no supervision identity needed at the removal
-step. Keep it somewhere findable:
+step. Keep it somewhere findable (see [RECOVERY.md](RECOVERY.md#1-emergency-unshift)
+for the full procedure including stopping launchd):
 
 ```sh
-pymobiledevice3 profile remove com.shiftd.blocklist
+pymobiledevice3 profile remove com.shiftd.block.<blocklist>
 ```
 
 ## Verified component by component
@@ -389,5 +390,5 @@ What it costs is another erase-and-restore cycle.
 | Does mobdev2 wireless lockdown work on this network? | check 07 | discovery yes, session pending `--udid` retry |
 | Does a Setup Assistant restore preserve supervision? | workaround A | **unproven, the next thing to test** |
 | Does `profile install --keybag` install silently once supervised? | check 08 | **YES. Verified end to end on the supervised device.** |
-| Does Mac-side `profile remove` still work once supervised? | check 10 | after supervision |
+| Does Mac-side `profile remove` still work once supervised? | check 10 | **yes, plain `profile remove`, no keybag** |
 | Does `DurationUntilRemoval` ever actually fire? | manual | unverified, assume no |

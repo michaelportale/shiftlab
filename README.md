@@ -8,7 +8,7 @@ one Mac.
 In progress. It has never run end to end. The verification harness has been
 run against a real iPhone, and the pieces it checks work there: silent profile
 install, hiding blocked apps, and removing the profile from the Mac (see
-`docs/FINDINGS.md`). The daemon has not yet driven a phone. The 51 unit tests
+`docs/FINDINGS.md`). The daemon has not yet driven a phone. The unit tests
 pass with the phone mocked.
 
 Shift does not use Apple's Screen Time API. It enrolls the phone in supervised
@@ -84,7 +84,7 @@ python -m shiftd doctor
 python -m shiftd status
 python -m shiftd shift social --for 90m --locked
 python -m shiftd unshift
-python -m shiftd reconcile --dry-run
+python -m shiftd --dry-run reconcile
 ```
 
 `unshift` refuses while a locked shift is active and tells you when it ends.
@@ -102,10 +102,10 @@ unit tests, not yet run against a phone):
   back, so unplugging is not a bypass.
 - **Phone unreachable is a normal condition**, not an error that kills the
   daemon.
-- `transport.py` is the only module that touches the phone. Library first, CLI
-  fallback.
+- `transport.py` is the only module that touches the phone. One pymobiledevice3
+  command per operation, confirmed by listing profiles again.
 
-50 tests, transport mocked, no phone needed: `python3 -m unittest discover -s tests`.
+Unit tests, transport mocked, no phone needed: `python3 -m unittest discover -s tests`.
 
 ## Docs
 
@@ -130,7 +130,7 @@ neither can be added afterwards without erasing the phone:
 
 - Export the supervision identity `.p12` to a password manager and a second
   machine.
-- Add a `com.apple.profileRemovalPassword` payload and store that password
-  behind real friction.
+- Set `[daemon].removal_password` (adds a `com.apple.profileRemovalPassword`
+  payload) and store that password behind real friction.
 
 `docs/RECOVERY.md` has the pre-commitment checklist.
