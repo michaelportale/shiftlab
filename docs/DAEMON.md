@@ -45,8 +45,9 @@ Transitions:
 | IDLE | schedule window covers now | SHIFTED | budget = seconds left in the window |
 | IDLE | `shiftd shift <name> --for 90m` | SHIFTED | `--locked` requires `--for` |
 | SHIFTED | budget reaches 0 | IDLE | the only way a locked shift ends |
-| SHIFTED | `shiftd unshift`, unlocked | IDLE | refused while locked |
+| SHIFTED | `shiftd unshift`, unlocked | IDLE | refused while locked; skips the rest of open unlocked windows |
 | SHIFTED | `shiftd shift`, unlocked | SHIFTED | the old shift is superseded |
+| SHIFTED | locked schedule window opens, unlocked | SHIFTED | locked window supersedes the unlocked shift, which does not resume |
 
 One shift at a time. Overlapping schedule windows resolve by precedence:
 locked first, then whichever runs longest.
@@ -79,6 +80,7 @@ While a shift is locked and its budget is above zero:
 * `shiftd unshift` refuses and prints when it ends
 * `shiftd shift <other>` refuses
 * deleting the rule from the config does not release it
+* removing apps from the blocklist does not release them (adding apps works)
 * moving the Mac clock forward does not release it
 * rebooting the Mac does not release it, the state file is on disk
 * the phone cannot release it, `PayloadRemovalDisallowed` plus supervision
@@ -106,6 +108,8 @@ This is a commitment device, not a prison.
 * Enforcement stops at the edge of reachability. If the phone is off the
   network for the whole window, the profile was installed before the window
   started or it was not installed at all.
+* One shift runs at a time, so a locked shift on another blocklist delays a
+  locked schedule window until it ends.
 * The value is the friction and the record, not impossibility. The 2am version
   of you has to open a terminal, remember the paths, and see the history entry
   in the morning.
@@ -118,10 +122,11 @@ If that is not enough, the next step up is a real MDM enrollment
 | Failure | What happens | What to do |
 | --- | --- | --- |
 | Phone off, asleep, unplugged, off the network | `unreachable`, logged, budget keeps counting, profile re-asserted when it returns | nothing |
-| pymobiledevice3 Python API moved | transport falls back to the CLI, `via=cli` in the logs | nothing, then fix the binding |
-| pymobiledevice3 CLI also fails | reconcile exits 1, `error: install failed` | `shiftd doctor` |
-| Keybag wrong or expired | install fails or the phone prompts for a tap | re-export from Apple Configurator |
-| Device not supervised | iOS rejects the payload | `shiftd doctor` says so, this is harness check 06 |
+| pymobiledevice3 CLI fails | reconcile exits 1, `error: install failed` | `shiftd doctor` |
+| Exit 0 but nothing changed | error, retried next pass | `shiftd doctor`, check logs |
+| Keybag not PEM or encrypted | refused at startup (`config error`) | convert with `tools/make_keybag.py` |
+| Keybag wrong or expired | install fails | re-export from Apple Configurator |
+| Device not supervised | iOS accepts the profile and ignores it | `shiftd doctor` says so, this is harness check 06 |
 | Corrupt state file | moved to `state.json.corrupt-<ts>`, fresh state, logged `state.corrupt` | any active lock is released, restart the shift |
 | Mac asleep through a whole window | no passes run, profile installed at window start stays on | nothing |
 | Mac rebooted mid window | budget credited from the wall clock gap, enforcement resumes at login | nothing |
@@ -148,9 +153,9 @@ python -m shiftd doctor
 python -m shiftd --dry-run reconcile
 ```
 
-`doctor` checks the interpreter, the TOML backend, the config, the keybag, both
-transport paths, the state file, device reachability, supervision, which shiftd
-profiles are on the phone, and whether the LaunchAgent is loaded.
+`doctor` checks the interpreter, the TOML backend, the config, the keybag, the
+pymobiledevice3 CLI, the state file, device reachability, supervision, which
+shiftd profiles are on the phone, and whether the LaunchAgent is loaded.
 
 ## launchd
 
@@ -220,18 +225,3 @@ In rough order of how much you should have to mean it.
 4. **Config is broken and nothing runs.** `shiftd` refuses to start on an
    invalid config, which means no enforcement, which is a fail open. The error
    names the key. Fix it, then `launchctl kickstart -k`.
-
-## Open questions, waiting on the harness
-
-Two things in the code are written to be replaced once ShiftLab phase 2
-reports:
-
-* **Keybag silent install (check 08).** `transport._lib_install_silent` tries
-  five argument shapes for the keybag, path, raw bytes, parsed plist, keyword
-  and positional, and logs which one worked as `transport.silent_install`.
-  When the answer is known, delete the losers and keep one call.
-* **Whether silent install works at all.** If check 08 says the phone still
-  prompts, unattended schedule flips are not possible over lockdown and the
-  daemon has to either install every profile up front and toggle by other means
-  or move to a local MDM server (Path 02b). The reconcile loop and the state
-  machine survive that change, the transport does not.

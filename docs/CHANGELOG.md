@@ -2,6 +2,15 @@
 
 Newest first.
 
+## 2026-12-28 - Audit fixes for shiftd
+- Why: an audit found that `shiftd` reported success without contacting the phone (unawaited async library calls, unverified exit-0 writes, silent fallback without keybag), could end locked shifts early (idle time charged to new shifts, unlocked shifts blocking locked windows, config edits shrinking locked blocklists, concurrent state writes), and had stale docs and untested CLI/transport/config paths.
+- Rewrote `shiftd/transport.py` to run one checked `pymobiledevice3` CLI command per operation (pinned to `pymobiledevice3==11.12.5`) and tightened unreachable-device matching.
+- Verified every profile install and removal by listing profiles again afterwards.
+- Fixed shift budget charging at start and DST window math; locked schedule windows now supersede unlocked shifts, and `unshift` skips the rest of open unlocked windows.
+- Snapshotted locked shift `bundle_ids` so config edits can add apps but never shrink or release a locked shift; added exclusive `flock` locking on `<state>.lock` from load to save.
+- Validated keybag PEM format at startup, removed dead options/scripts (`reassert`, `override_phrase`, `tools/make_keybag.sh`), added optional `[daemon].removal_password` with `0600` profile files, fixed `doctor` exit codes and supervision check, added a CI workflow for `unittest`, and aligned the docs and emergency exit.
+- Still not run end to end against a real phone; hardware verification remains with the owner.
+
 ## 2026-12-22 - Stop hook warnings
 - Why: a live test showed two silent gaps. After blocking once, the Stop hook skipped its checks on the next stop, and a missing tool or environment skipped them with no visible message.
 - The next stop now runs the checks again. It never blocks twice in a row, so it cannot loop, but the user sees a warning if a check still fails or was skipped.

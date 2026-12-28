@@ -404,42 +404,15 @@ prepared with. So you must convert the Configurator identity into pymobiledevice
 than generating a new one.
 
 ```sh
-# key first, in TraditionalOpenSSL form, matching what pymobiledevice3 writes
-openssl pkcs12 -in supervision-identity.p12 -nocerts -nodes -legacy \
-  | openssl rsa > supervision-keybag.pem
-
-# then the certificate appended
-openssl pkcs12 -in supervision-identity.p12 -clcerts -nokeys -legacy \
-  | openssl x509 >> supervision-keybag.pem
-
-chmod 600 supervision-keybag.pem
-grep -c 'BEGIN' supervision-keybag.pem   # expect 2
+python tools/make_keybag.py ~/.shiftd/<identity>.p12 ~/.shiftd/keybag.pem
+python tools/verify_keybag.py ~/.shiftd/keybag.pem
 ```
 
-`-legacy` is needed because OpenSSL 3 will not read Configurator's RC2-encrypted PKCS#12 without it. If
-your `openssl` is LibreSSL (the macOS default at `/usr/bin/openssl`), drop `-legacy` or use Homebrew's
-OpenSSL 3 at `/opt/homebrew/opt/openssl@3/bin/openssl`.
+Check 08 proved the resulting keybag against a real supervised iPhone 16 on
+2026-09-16 (see `docs/FINDINGS.md`): `profile install --keybag` completed
+silently with no prompt on the device.
 
-**Stated uncertainty.** The mapping between Configurator's exported supervision identity and
-pymobiledevice3's keybag is **not documented by either project**. I am inferring it from the
-pymobiledevice3 source (PEM key + cert, `password=None`) and from what the escrow keybag mechanism must
-be doing. It is consistent, but unverified end to end. What to test, on the real phone, before you build
-anything on top of it:
-
-1. Write a trivial, harmless profile. A configuration profile that only sets a wallpaper or a single
-   benign restriction. Something you would not mind removing by hand.
-2. `pymobiledevice3 profile install --keybag supervision-keybag.pem trivial.mobileconfig`
-3. Expected on success: no prompt on the phone, and the profile appears under
-   `Settings > General > VPN & Device Management`.
-4. Expected on failure: an escalation error from the `Escalate` / `EscalateResponse` exchange, or an
-   `MCInstall` authentication error. That means the cert is not being accepted as supervisor.
-5. If it fails, check in this order: (a) the PEM really has both blocks and the key is unencrypted;
-   (b) the key is the one matching that cert, compare `openssl rsa -noout -modulus` and
-   `openssl x509 -noout -modulus` and confirm the hashes match; (c) whether openssl's bag-attribute
-   preamble text is confusing the parser, strip everything before the first `-----BEGIN`;
-   (d) whether pymobiledevice3 expects the cert before the key rather than after, swap the order and retry.
-
-If none of that works, fall back to 5.3.
+If conversion fails, fall back to 5.3.
 
 ### 5.3 Plan B: generate the keybag first, import it into Configurator
 
@@ -541,13 +514,13 @@ and locate this device." Note that the "supervised **and managed by**" phrasing 
 Watch text, not iPhone. Do not go hunting for a string that will not appear
 ([About Apple device supervision](https://support.apple.com/guide/deployment/about-device-supervision-dep1d89f0bff/web)).
 
-**2. Lockdown.**
+**2. Supervision state.**
 
 ```sh
-pymobiledevice3 lockdown info | grep -iE 'IsSupervised|ActivationState'
+pymobiledevice3 profile cloud-configuration | grep IsSupervised
 ```
 
-Expected: `IsSupervised: True`, `ActivationState: Activated`.
+Expected: `"IsSupervised": true`.
 
 **3. Profile list.**
 
