@@ -406,9 +406,6 @@ class Engine:
             self.store.mark_applied(digest)
             return
 
-        if not self.config.daemon.reassert and installed and shift is not None and shift.applied:
-            return
-
         why = "missing from device" if not installed else ("content changed" if not content_matches else "unconfirmed")
         result = self._verified(self.transport.install_profile(path), wanted, present=True)
         report.via = result.via

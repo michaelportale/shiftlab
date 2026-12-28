@@ -71,8 +71,7 @@ def main(path_str: str) -> int:
     except TypeError:
         fail(
             "private key is encrypted",
-            "the keybag must be unencrypted. Re-run make_keybag.sh; openssl pkey "
-            "without -aes256 strips the passphrase.",
+            "the keybag must be unencrypted. Re-run `python tools/make_keybag.py`.",
         )
     except ValueError as e:
         fail(f"no loadable PEM private key in the file: {e}",

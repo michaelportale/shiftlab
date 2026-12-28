@@ -72,13 +72,6 @@ class SystemClock:
         except (AttributeError, OSError):  # pragma: no cover - platform dependent
             return time.monotonic()
 
-    def mono_source(self) -> str:
-        try:
-            time.clock_gettime(time.CLOCK_MONOTONIC)
-            return "CLOCK_MONOTONIC"
-        except (AttributeError, OSError):  # pragma: no cover - platform dependent
-            return "time.monotonic"
-
 
 @dataclass
 class ClockTick:

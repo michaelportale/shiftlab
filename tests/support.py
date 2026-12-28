@@ -28,9 +28,6 @@ class FakeClock:
     def mono(self) -> float:
         return self._mono
 
-    def mono_source(self) -> str:
-        return "fake"
-
     def advance(self, seconds: float) -> None:
         """Time passes normally: both clocks move together."""
         self._wall += seconds
