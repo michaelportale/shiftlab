@@ -43,6 +43,8 @@ CLAUDE.local.md
 .claude/settings.local.json
 .claude/worktrees/
 .claude/launch.json
+.serena/*
+!.serena/project.yml
 .impeccable/*
 !.impeccable/config.json
 !.impeccable/design.json
