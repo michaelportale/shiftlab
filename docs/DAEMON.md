@@ -59,8 +59,8 @@ from doing damage:
 
 1. **Stable identity.** `PayloadIdentifier` is derived from the blocklist name
    and never changes, so iOS treats a second install as a replacement, not an
-   addition. Random UUIDs per build would stack a new profile in Settings every
-   minute.
+   addition. Random identifiers per build would stack a new profile in Settings
+   every minute.
 2. **Compare before write.** Every pass lists the profiles on the device. A
    write happens only when the target profile is missing, its content hash does
    not match the config, or the last apply is unconfirmed. Steady state does
@@ -81,6 +81,10 @@ While a shift is locked and its budget is above zero:
 * `shiftd shift <other>` refuses
 * deleting the rule from the config does not release it
 * removing apps from the blocklist does not release them (adding apps works)
+* turning off `profile_removal_disallowed` or setting a new `removal_password`
+  does not make the profile removable; the settings it started with apply, and
+  changing or deleting the password leaves the profile without one until the
+  shift ends
 * moving the Mac clock forward does not release it
 * rebooting the Mac does not release it, the state file is on disk
 * the phone cannot release it, `PayloadRemovalDisallowed` plus supervision

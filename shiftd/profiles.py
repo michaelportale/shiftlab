@@ -1,19 +1,19 @@
 """Build the .mobileconfig that hides apps.
 
 Same shape as shiftlab/profiles.py, with one difference that matters for a
-daemon rather than a harness: every identifier and UUID is derived
-deterministically from the blocklist name. iOS replaces a profile when the
+daemon rather than a harness: every identifier is derived deterministically
+from the blocklist name. iOS replaces a profile when the
 incoming PayloadIdentifier matches an installed one, so a stable identifier
-means "install" is an upsert. A random UUID per build would stack duplicate
-profiles in Settings every reconcile.
+means "install" is an upsert. A random identifier per build would stack
+duplicate profiles in Settings every reconcile.
 
 The bundle list and settings can change between builds while the identifier
-stays put. A short digest of the finished profile bytes is returned so the
-engine can tell when a profile needs to be reinstalled.
+stays put. The top level PayloadUUID is derived from the content, and the phone
+reports it back in `profile list`, so the engine can tell exactly which version
+is installed.
 """
 from __future__ import annotations
 
-import hashlib
 import os
 import plistlib
 import uuid
@@ -48,7 +48,7 @@ def build(
     display_name: Optional[str] = None,
     removal_password: str = "",
 ) -> Tuple[bytes, str]:
-    """Return (plist bytes, digest) for one blocklist."""
+    """Return (plist bytes, content UUID) for one blocklist."""
     if not bundle_ids:
         raise ValueError(f"blocklist {blocklist!r} is empty, refusing to build an empty block")
     ordered: List[str] = sorted(set(bundle_ids))
@@ -82,7 +82,6 @@ def build(
         "PayloadType": "Configuration",
         "PayloadVersion": 1,
         "PayloadIdentifier": top_id,
-        "PayloadUUID": _uuid_for(top_id),
         "PayloadDisplayName": display_name or f"shiftd: {blocklist}",
         "PayloadDescription": f"{len(ordered)} apps hidden by shiftd",
         "PayloadOrganization": organization,
@@ -90,17 +89,26 @@ def build(
         "PayloadRemovalDisallowed": bool(removal_disallowed),
         "PayloadContent": contents,
     }
-    data = plistlib.dumps(doc)
-    digest = hashlib.sha256(data).hexdigest()[:12]
-    return data, digest
+    digest = _uuid_for(plistlib.dumps(doc).decode("utf-8"))
+    doc["PayloadUUID"] = digest
+    return plistlib.dumps(doc), digest
 
 
 def write(path: Path, data: bytes) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "wb") as handle:
-        os.fchmod(handle.fileno(), 0o600)
-        handle.write(data)
+    tmp = path.with_suffix(path.suffix + f".tmp.{os.getpid()}")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            os.fchmod(handle.fileno(), 0o600)
+            handle.write(data)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        raise
     return path
 
 

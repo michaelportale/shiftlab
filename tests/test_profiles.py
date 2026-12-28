@@ -49,6 +49,14 @@ class ShiftdProfileTest(unittest.TestCase):
             shiftd_profiles.build("social", ["com.a", "com.b"]),
         )
 
+    def test_profile_uuid_identifies_its_content(self):
+        first, digest = shiftd_profiles.build("social", ["com.a"])
+        second, _ = shiftd_profiles.build("social", ["com.a", "com.b"])
+        first, second = plistlib.loads(first), plistlib.loads(second)
+        self.assertEqual(first["PayloadIdentifier"], second["PayloadIdentifier"])
+        self.assertNotEqual(first["PayloadUUID"], second["PayloadUUID"])
+        self.assertEqual(first["PayloadUUID"], digest)
+
     def test_profile_file_is_private(self):
         with tempfile.TemporaryDirectory() as tmp:
             for _ in range(2):

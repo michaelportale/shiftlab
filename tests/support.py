@@ -6,6 +6,7 @@ tomllib does not exist.
 """
 from __future__ import annotations
 
+import plistlib
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
@@ -94,7 +95,11 @@ class FakeTransport:
             return self._unreachable()
         if self.fail_list:
             return TransportResult(False, "fake", None, self.fail_list)
-        return TransportResult(True, "fake", sorted(self.installed))
+        return TransportResult(True, "fake", {i: self._uuid(i) for i in sorted(self.installed)})
+
+    def _uuid(self, identifier: str) -> str:
+        data = self.contents.get(identifier)
+        return plistlib.loads(data)["PayloadUUID"] if data else ""
 
     def install_profile(self, path: Path) -> TransportResult:
         self.calls.append("install_profile")

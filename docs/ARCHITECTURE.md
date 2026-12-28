@@ -38,8 +38,9 @@ tests/      unittest suite for shiftd (engine, state, config, transport, profile
 - `state.py` persists the current shift in one atomically written JSON file,
   locked from load to save for mutating commands.
 - `profiles.py` builds the `com.apple.applicationaccess` `.mobileconfig` with
-  `blockedAppBundleIDs`; identifiers and UUIDs are derived from the blocklist
-  name so install is an upsert.
+  `blockedAppBundleIDs`; identifiers are derived from the blocklist name so
+  install is an upsert, and the top level UUID from the content so the phone
+  reports which version it has.
 - `transport.py` is the only module that talks to the phone: one pymobiledevice3
   command per operation, confirmed by listing profiles again; returns results
   instead of raising for an unreachable phone.

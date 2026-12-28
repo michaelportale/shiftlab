@@ -15,7 +15,8 @@ from unittest import mock
 from shiftd import cli
 from shiftd.state import StateStore
 from shiftd.transport import TransportResult
-from tests.support import FakeTransport, make_config
+from tests.support import FakeClock, FakeTransport, make_config
+from tests.test_engine import SLEEP_RULE, WORKDAY_RULE
 
 
 class CliTest(unittest.TestCase):
@@ -88,6 +89,28 @@ class CliTest(unittest.TestCase):
         code, out = self.run_cli("unshift")
         self.assertEqual(code, cli.EXIT_LOCKED)
         self.assertIn("refused", out)
+
+    def at(self, when: str, rule) -> None:
+        clock = FakeClock()
+        clock.set_local(when)
+        self.config = make_config([rule])
+        patcher = mock.patch("shiftd.cli.SystemClock", return_value=clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_unshift_before_the_first_pass_still_skips_the_window(self):
+        self.at("2026-09-15 09:00", WORKDAY_RULE)
+        code, out = self.run_cli("unshift")
+        self.assertEqual(code, cli.EXIT_OK, out)
+        self.assertIn("skipped the rest of 'workday'", out)
+        self.run_cli("reconcile")
+        self.assertEqual(self.phone.installed, set())
+
+    def test_unshift_before_the_first_pass_does_not_claim_to_skip_a_locked_window(self):
+        self.at("2026-09-15 22:30", SLEEP_RULE)
+        _, out = self.run_cli("unshift")
+        self.assertIn("nothing to unshift", out)
+        self.assertIn("target: social via sleep locked", out)
 
 
 class DoctorTest(CliTest):

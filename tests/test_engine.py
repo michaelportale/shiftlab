@@ -356,6 +356,51 @@ class TestLockedShift(EngineTestCase):
         self.assertTrue(report.ok, report.errors)
         self.assertEqual(self.apps_on_phone(), ["com.burbn.instagram", "com.reddit.Reddit"])
 
+    def lock_then_edit(self, before, after, reachable=True):
+        """Start the locked sleep shift, edit [daemon], and return the profile on the phone."""
+        engine = self.build(at="2026-09-15 22:31", reachable=reachable)
+        engine.config = make_config([SLEEP_RULE], daemon=before)
+        engine.reconcile()
+        self.store.load()  # the edit is seen by a later process
+        self.transport.reachable_flag = True
+        engine.config = make_config([SLEEP_RULE], daemon=after)
+        self.assertTrue(engine.reconcile().ok)
+        doc = plistlib.loads(self.transport.contents[SOCIAL])
+        passwords = [p["RemovalPassword"] for p in doc["PayloadContent"] if "RemovalPassword" in p]
+        return doc["PayloadRemovalDisallowed"], passwords
+
+    def test_config_edits_cannot_make_a_locked_profile_removable(self):
+        weaker = {"profile_removal_disallowed": False, "removal_password": "known"}
+        self.assertEqual(self.lock_then_edit({}, weaker), (True, []))
+
+    def test_removal_settings_are_fixed_even_if_the_phone_was_away_at_the_start(self):
+        weaker = {"profile_removal_disallowed": False, "removal_password": "known"}
+        self.assertEqual(self.lock_then_edit({}, weaker, reachable=False), (True, []))
+
+    def test_removal_password_set_before_the_lock_keeps_working(self):
+        kept = {"removal_password": "sealed"}
+        self.assertEqual(self.lock_then_edit(kept, kept), (True, ["sealed"]))
+
+    def test_swapping_the_removal_password_during_a_lock_does_not_install_the_new_one(self):
+        self.assertEqual(
+            self.lock_then_edit({"removal_password": "sealed"}, {"removal_password": "known"}),
+            (True, []),
+        )
+
+    def test_config_edits_can_make_a_locked_profile_harder_to_remove(self):
+        self.assertEqual(
+            self.lock_then_edit({"profile_removal_disallowed": False}, {}), (True, [])
+        )
+
+    def test_unshift_succeeds_once_a_locked_shift_budget_has_elapsed(self):
+        engine = self.build(rules=[], at="2026-09-15 12:00")
+        engine.start("social", duration_s=600, locked=True)
+        engine.reconcile()
+        self.clock.advance(600)
+        ended = engine.unshift()
+        self.assertIsNotNone(ended)
+        self.assertIsNone(engine.store.current)
+
 
 class TestManualShifts(EngineTestCase):
     def test_shift_by_blocklist_name(self):
@@ -421,6 +466,14 @@ class TestManualShifts(EngineTestCase):
         self.clock.advance(24 * 3600)  # Wednesday 10:01
         self.assertEqual(engine.reconcile().target.rule, "workday")
 
+    def test_skip_recorded_with_a_wrong_clock_does_not_outlive_its_window(self):
+        engine = self.build(rules=[WORKDAY_RULE], at="2027-09-15 10:00")
+        engine.reconcile()
+        engine.unshift()
+        engine.reconcile()
+        self.clock.set_local("2026-09-16 10:00")  # clock corrected
+        self.assertEqual(engine.reconcile().target.rule, "workday")
+
     def test_locked_window_cannot_be_skipped(self):
         engine = self.build(at="2026-09-15 22:31")
         engine.start("games", duration_s=3600)
@@ -468,6 +521,20 @@ class TestDryRun(EngineTestCase):
         self.assertFalse((self.dir / "dry-state.json").exists())
         self.assertIn("would do", report.render())
 
+    def test_dry_run_does_not_write_profile_files(self):
+        self.build(at="2026-09-15 22:31")
+        store = StateStore(self.dir / "dry-state.json", clock=self.clock, read_only=True)
+        store.load()
+        engine = Engine(
+            self.config,
+            store,
+            Transport(udid="X", dry_run=True),
+            clock=self.clock,
+            profile_dir=self.dir / "profiles",
+        )
+        engine.reconcile(dry_run=True)
+        self.assertFalse((self.dir / "profiles").exists())
+
 
 class TestWritesAreVerified(EngineTestCase):
     def test_install_that_exits_0_without_landing_is_an_error(self):
@@ -476,6 +543,17 @@ class TestWritesAreVerified(EngineTestCase):
         report = engine.reconcile()
         self.assertFalse(report.ok)
         self.assertFalse(engine.store.current.applied)
+
+    def test_update_that_exits_0_without_landing_is_an_error_until_it_lands(self):
+        engine = self.build(at="2026-09-15 22:31")
+        engine.reconcile()
+        engine.config = make_config([SLEEP_RULE], blocklists={"social": ["tv.twitch"]})
+        self.transport.lies = True
+        self.assertFalse(engine.reconcile().ok)
+        self.assertFalse(engine.store.current.applied)
+        self.transport.lies = False
+        self.assertTrue(engine.reconcile().ok)
+        self.assertIn(b"tv.twitch", self.transport.contents[SOCIAL])
 
     def test_removal_that_exits_0_without_removing_is_an_error(self):
         engine = self.build(at="2026-09-15 12:00", installed={SOCIAL})

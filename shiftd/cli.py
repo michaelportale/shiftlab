@@ -154,11 +154,15 @@ def cmd_shift(args: argparse.Namespace, engine: Engine) -> int:
 
 
 def cmd_unshift(args: argparse.Namespace, engine: Engine) -> int:
+    window = engine.active_schedule()
     shift = engine.unshift()
-    if shift is None:
+    if shift is not None:
+        print(f"ended {shift.blocklist} (rule '{shift.rule}')")
+    elif window is not None and not window[0].locked:
+        print(f"skipped the rest of '{window[0].name}'")
+    else:
         print("nothing to unshift")
-        return EXIT_OK
-    print(f"ended {shift.blocklist} (rule '{shift.rule}')")
+    # Always reconcile: it is what saves the skipped window.
     report = engine.reconcile(dry_run=bool(args.dry_run))
     print(report.render())
     return EXIT_OK if report.ok else EXIT_FAIL
@@ -276,14 +280,15 @@ def cmd_doctor(args: argparse.Namespace, engine: Engine) -> int:
     else:
         line("device reachable", False, info.summary())
 
-    listing = engine.transport.list_profiles()
-    if listing.ok:
-        ours = [i for i in (listing.data or []) if i.startswith(profiles.BASE_ID)]
-        line("shiftd profiles on device", True, ", ".join(ours) if ours else "none")
-    elif listing.unreachable:
-        line("profile list", None, listing.summary())
-    else:
-        line("profile list", False, listing.summary())
+    if not info.unreachable:
+        listing = engine.transport.list_profiles()
+        if listing.ok:
+            ours = [i for i in (listing.data or []) if i.startswith(profiles.BASE_ID)]
+            line("shiftd profiles on device", True, ", ".join(ours) if ours else "none")
+        elif listing.unreachable:
+            line("profile list", None, listing.summary())
+        else:
+            line("profile list", False, listing.summary())
 
     try:
         loaded = subprocess.run(

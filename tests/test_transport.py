@@ -60,11 +60,10 @@ class TransportTest(unittest.TestCase):
             [["profile", "remove", "com.shiftd.block.social", "--udid", "UDID"]],
         )
 
-    def test_list_returns_the_installed_identifiers(self):
-        self.reply(
-            out=json.dumps({"ProfileMetadata": {"com.b": {}, "com.a": {}}, "Status": "Acknowledged"})
-        )
-        self.assertEqual(self.transport.list_profiles().data, ["com.a", "com.b"])
+    def test_list_returns_the_uuid_of_each_installed_profile(self):
+        metadata = {"com.b": {"PayloadUUID": "B-1"}, "com.a": {}}
+        self.reply(out=json.dumps({"ProfileMetadata": metadata, "Status": "Acknowledged"}))
+        self.assertEqual(self.transport.list_profiles().data, {"com.a": "", "com.b": "B-1"})
 
     def test_unreadable_list_is_a_failure_not_an_empty_phone(self):
         for out in ("", "not json", "[]", "{}"):
@@ -111,7 +110,7 @@ class TransportTest(unittest.TestCase):
 
     def test_dry_run_sends_nothing(self):
         dry = Transport(udid="UDID", dry_run=True)
-        self.assertEqual(dry.list_profiles().data, [])
+        self.assertEqual(dry.list_profiles().data, {})
         self.assertTrue(dry.install_profile(PROFILE).ok)
         self.assertTrue(dry.remove_profile("com.a").ok)
         self.run_mock.assert_not_called()

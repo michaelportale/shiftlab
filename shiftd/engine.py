@@ -25,6 +25,7 @@ Rules of the engine:
 """
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -146,6 +147,10 @@ def _precedence(item: Tuple[Rule, float]) -> Tuple[int, float]:
     return (0 if rule.locked else 1, -remaining)
 
 
+def _password_hash(password: str) -> str:
+    return hashlib.sha256(password.encode("utf-8")).hexdigest() if password else ""
+
+
 class Engine:
     def __init__(
         self,
@@ -173,11 +178,15 @@ class Engine:
         skipped = self.store.state.skipped
         candidates: List[Tuple[Rule, float]] = []
         for rule in self.config.schedules():
-            if not rule.locked and skipped.get(rule.name, 0) > wall:
-                continue
             remaining = schedule_remaining(rule, now)
-            if remaining is not None and remaining > 0:
-                candidates.append((rule, remaining))
+            if remaining is None or remaining <= 0:
+                continue
+            # A skip never outlasts the window it was made in. One that ends later
+            # was recorded while the clock was wrong. The 1s absorbs float error.
+            skip_left = skipped.get(rule.name, 0) - wall
+            if not rule.locked and 0 < skip_left <= remaining + 1:
+                continue
+            candidates.append((rule, remaining))
         if not candidates:
             return None
         candidates.sort(key=_precedence)
@@ -284,6 +293,7 @@ class Engine:
 
     def unshift(self) -> Optional[Shift]:
         """End the current shift. Refuses while it is locked."""
+        self.store.tick(self.config.daemon.clock_jump_tolerance_s)
         held = self.store.locked_hold()
         if held is not None:
             raise LockedShiftActive(held, held.remaining_s)
@@ -349,6 +359,7 @@ class Engine:
                 + (f" for {format_duration(target.duration_s)}" if target.duration_s else "")
             )
 
+        self._record_removal_settings()
         self._converge(target, report)
         self.store.save()
         return report
@@ -371,7 +382,7 @@ class Engine:
             # absent, so fall through and let the upsert sort it out.
             report.errors.append(f"profile list failed: {listing.error[:200]}")
 
-        present = set(listing.data) if listing.ok else set()
+        present = dict(listing.data) if listing.ok else {}
         if listing.ok:
             report.device_reachable = True
             self.store.mark_seen_on_device()
@@ -391,24 +402,35 @@ class Engine:
             if shift is not None
             else list(self.config.bundle_ids(target.blocklist))
         )
-        path, digest = profiles.build_to(
-            self.profile_dir,
-            target.blocklist,
-            bundle_ids,
-            removal_disallowed=self.config.daemon.profile_removal_disallowed,
-            organization=self.config.daemon.organization,
-            removal_password=self.config.daemon.removal_password,
-        )
+        removal_disallowed, removal_password = self._removal_settings(shift)
+        if report.dry_run:
+            _, digest = profiles.build(
+                target.blocklist,
+                bundle_ids,
+                removal_disallowed=removal_disallowed,
+                organization=self.config.daemon.organization,
+                removal_password=removal_password,
+            )
+            path = self.profile_dir / f"{target.blocklist}.mobileconfig"
+        else:
+            path, digest = profiles.build_to(
+                self.profile_dir,
+                target.blocklist,
+                bundle_ids,
+                removal_disallowed=removal_disallowed,
+                organization=self.config.daemon.organization,
+                removal_password=removal_password,
+            )
 
-        installed = wanted in present if listing.ok else False
-        content_matches = bool(shift and shift.content_hash == digest)
+        installed = wanted in present
+        content_matches = present.get(wanted) == digest
         if installed and content_matches and shift is not None and shift.applied:
             report.observe(f"{target.blocklist} already enforced ({len(bundle_ids)} apps)")
             self.store.mark_applied(digest)
             return
 
         why = "missing from device" if not installed else ("content changed" if not content_matches else "unconfirmed")
-        result = self._verified(self.transport.install_profile(path), wanted, present=True)
+        result = self._verified(self.transport.install_profile(path), wanted, expected=digest)
         report.via = result.via
         if result.ok:
             self.store.mark_applied(digest)
@@ -448,15 +470,43 @@ class Engine:
             return apps
         return sorted(set(configured)) if configured else list(shift.bundle_ids)
 
-    def _verified(self, result: TransportResult, identifier: str, present: bool) -> TransportResult:
+    def _record_removal_settings(self) -> None:
+        shift = self.store.current
+        if shift is None or not shift.locked or shift.removal_disallowed is not None:
+            return
+        daemon = self.config.daemon
+        shift.removal_disallowed = daemon.profile_removal_disallowed
+        shift.removal_password_hash = _password_hash(daemon.removal_password)
+
+    def _removal_settings(self, shift: Optional[Shift]) -> Tuple[bool, str]:
+        """(removal_disallowed, removal_password) to build with.
+
+        During a locked shift, config edits may only make removal harder: a
+        password that is not the one the shift started with is left out.
+        """
+        disallowed = self.config.daemon.profile_removal_disallowed
+        password = self.config.daemon.removal_password
+        if shift is not None and shift.locked:
+            disallowed = disallowed or bool(shift.removal_disallowed)
+            if _password_hash(password) != shift.removal_password_hash:
+                password = ""
+        return disallowed, password
+
+    def _verified(
+        self, result: TransportResult, identifier: str, expected: Optional[str]
+    ) -> TransportResult:
+        """Re-list to confirm. `expected` is the content UUID, None for a removal."""
         if not result.ok or self.transport.dry_run:
             return result
         check = self.transport.list_profiles()
         if not check.ok:
             return check
-        found = identifier in set(check.data)
-        if found != present:
-            state = "not" if present else "still"
+        found = check.data.get(identifier)
+        if found != expected:
+            if expected is None:
+                state = "still"
+            else:
+                state = "not" if found is None else "an older version"
             return TransportResult(
                 False, result.via, error=f"exited 0 but {identifier} is {state} on the phone"
             )
@@ -464,7 +514,7 @@ class Engine:
 
     def _remove(self, identifier: str, report: ReconcileReport, reason: str) -> None:
         result = self._verified(
-            self.transport.remove_profile(identifier), identifier, present=False
+            self.transport.remove_profile(identifier), identifier, expected=None
         )
         report.via = result.via
         if result.ok:

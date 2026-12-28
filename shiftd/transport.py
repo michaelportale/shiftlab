@@ -107,9 +107,9 @@ class Transport:
         return TransportResult(True, CLI, bool(parsed.data.get("IsSupervised", False)))
 
     def list_profiles(self) -> TransportResult:
-        """data is a sorted list of installed PayloadIdentifier strings."""
+        """data maps each installed PayloadIdentifier to its PayloadUUID."""
         if self.dry_run:
-            return self._dry("list_profiles", [])
+            return self._dry("list_profiles", {})
         res = self._run("list_profiles", ["profile", "list"] + self._udid_args())
         if not res.ok:
             return res
@@ -121,7 +121,11 @@ class Transport:
         metadata = parsed.data.get("ProfileMetadata")
         if not isinstance(metadata, dict):
             return TransportResult(False, CLI, error="list_profiles: missing ProfileMetadata")
-        return TransportResult(True, CLI, sorted(str(k) for k in metadata.keys()))
+        uuids = {
+            str(identifier): str((meta or {}).get("PayloadUUID", "")).upper()
+            for identifier, meta in sorted(metadata.items())
+        }
+        return TransportResult(True, CLI, uuids)
 
     def install_profile(self, path: Path) -> TransportResult:
         """Install or replace a .mobileconfig silently using the keybag."""

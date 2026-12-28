@@ -9,6 +9,7 @@ Newest first.
 - Fixed shift budget charging at start and DST window math; locked schedule windows now supersede unlocked shifts, and `unshift` skips the rest of open unlocked windows.
 - Snapshotted locked shift `bundle_ids` so config edits can add apps but never shrink or release a locked shift; added exclusive `flock` locking on `<state>.lock` from load to save.
 - Validated keybag PEM format at startup, removed dead options/scripts (`reassert`, `override_phrase`, `tools/make_keybag.sh`), added optional `[daemon].removal_password` with `0600` profile files, fixed `doctor` exit codes and supervision check, added a CI workflow for `unittest`, and aligned the docs and emergency exit.
+- Review follow-up: a locked shift keeps the removal settings it started with; installs are verified by a content-derived `PayloadUUID`, not just the identifier; `unshift` saves its skip even before the first pass of a window; a skip recorded with a wrong clock no longer outlives its window.
 - Still not run end to end against a real phone; hardware verification remains with the owner.
 
 ## 2026-12-22 - Stop hook warnings

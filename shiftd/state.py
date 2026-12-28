@@ -98,6 +98,9 @@ class Shift:
     locked: bool
     profile_identifier: str
     bundle_ids: List[str] = field(default_factory=list)
+    # Removal settings a locked shift started with. None until recorded.
+    removal_disallowed: Optional[bool] = None
+    removal_password_hash: Optional[str] = None
     content_hash: str = ""
     started_at: float = 0.0
     ends_at: Optional[float] = None
