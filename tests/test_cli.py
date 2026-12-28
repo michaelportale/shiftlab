@@ -2,16 +2,19 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import fcntl
 import io
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Tuple
+from typing import Optional, Tuple
 from unittest import mock
 
 from shiftd import cli
 from shiftd.state import StateStore
+from shiftd.transport import TransportResult
 from tests.support import FakeTransport, make_config
 
 
@@ -85,6 +88,49 @@ class CliTest(unittest.TestCase):
         code, out = self.run_cli("unshift")
         self.assertEqual(code, cli.EXIT_LOCKED)
         self.assertIn("refused", out)
+
+
+class DoctorTest(CliTest):
+    def doctor(
+        self,
+        keybag: Optional[str] = "/k.pem",
+        supervised: bool = True,
+        agent: str = "com.shiftd.agent",
+        version_code: int = 0,
+    ) -> Tuple[int, str]:
+        self.config = dataclasses.replace(self.config, keybag=Path(keybag) if keybag else None)
+
+        def fake_run(argv, **_kwargs):
+            if argv[0] == "launchctl":
+                return subprocess.CompletedProcess(argv, 0, stdout=agent, stderr="")
+            return subprocess.CompletedProcess(argv, version_code, stdout="11.12.5", stderr="")
+
+        with mock.patch("shiftd.cli.subprocess.run", side_effect=fake_run), mock.patch.object(
+            self.phone,
+            "is_supervised",
+            return_value=TransportResult(True, "fake", supervised),
+        ):
+            return self.run_cli("doctor")
+
+    def test_healthy_setup_passes(self):
+        code, out = self.doctor()
+        self.assertEqual(code, cli.EXIT_OK, out)
+
+    def test_each_broken_piece_fails(self):
+        for broken in (
+            {"keybag": None},
+            {"supervised": False},
+            {"agent": ""},
+            {"version_code": 1},
+        ):
+            with self.subTest(**broken):
+                code, out = self.doctor(**broken)
+                self.assertEqual(code, cli.EXIT_FAIL, out)
+
+    def test_absent_phone_is_not_a_failure(self):
+        self.phone.reachable_flag = False
+        code, out = self.doctor()
+        self.assertEqual(code, cli.EXIT_OK, out)
 
 
 if __name__ == "__main__":

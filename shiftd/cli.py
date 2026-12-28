@@ -215,6 +215,9 @@ def cmd_doctor(args: argparse.Namespace, engine: Engine) -> int:
     problems = 0
 
     def line(label: str, ok: Optional[bool], detail: str = "") -> None:
+        nonlocal problems
+        if ok is False:
+            problems += 1
         mark = {True: "ok  ", False: "FAIL", None: "??  "}[ok]
         print(f"[{mark}] {label}" + (f": {detail}" if detail else ""))
 
@@ -225,24 +228,11 @@ def cmd_doctor(args: argparse.Namespace, engine: Engine) -> int:
         py_ok if backend == "none" else (py_ok or None),
         f"{sys.version_info.major}.{sys.version_info.minor} ({sys.executable})",
     )
-    if not py_ok and backend == "none":
-        problems += 1
     line("toml backend", backend != "none", backend)
-    if backend == "none":
-        problems += 1
     line("config", True, str(config.source_path))
     for warning in config.warnings:
         line("config warning", None, warning)
-    line("keybag", config.keybag is not None, str(config.keybag or "unset, installs will prompt"))
-
-    try:
-        import pymobiledevice3  # type: ignore
-
-        version = getattr(pymobiledevice3, "__version__", "unknown")
-        line("pymobiledevice3 import", True, f"version {version}")
-    except ImportError as exc:
-        problems += 1
-        line("pymobiledevice3 import", False, str(exc))
+    line("keybag", config.keybag is not None, str(config.keybag or "unset, nothing can be blocked"))
 
     try:
         probe = subprocess.run(
@@ -275,20 +265,25 @@ def cmd_doctor(args: argparse.Namespace, engine: Engine) -> int:
         if supervised.ok and supervised.data is True:
             line("supervised", True, "blockedAppBundleIDs will be honored")
         elif supervised.ok and supervised.data is False:
-            problems += 1
-            line("supervised", False, "unsupervised: app blocking payloads get rejected")
+            line("supervised", False, "unsupervised: iOS accepts the profile and ignores it")
+        elif supervised.unreachable:
+            line("supervised", None, supervised.summary())
         else:
-            line("supervised", None, "could not read IsSupervised")
-    else:
+            line("supervised", False, supervised.summary())
+    elif info.unreachable:
         # Not a failure. The phone is off the network most of the day.
         line("device reachable", None, info.summary())
+    else:
+        line("device reachable", False, info.summary())
 
     listing = engine.transport.list_profiles()
     if listing.ok:
         ours = [i for i in (listing.data or []) if i.startswith(profiles.BASE_ID)]
         line("shiftd profiles on device", True, ", ".join(ours) if ours else "none")
-    else:
+    elif listing.unreachable:
         line("profile list", None, listing.summary())
+    else:
+        line("profile list", False, listing.summary())
 
     try:
         loaded = subprocess.run(
