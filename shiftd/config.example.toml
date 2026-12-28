@@ -21,6 +21,9 @@ log_file = "~/Library/Logs/shiftd/shiftd.log"
 # logged as a clock jump. NTP corrections are far below this.
 clock_jump_tolerance_s = 120
 profile_removal_disallowed = true
+# Optional escape hatch if the Mac dies: lets you remove the profile on the
+# phone by entering this password. Keep it somewhere hard to reach on impulse.
+# removal_password = ""
 organization = "shiftd"
 
 [blocklists]

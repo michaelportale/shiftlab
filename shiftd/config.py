@@ -213,6 +213,7 @@ class DaemonSettings:
     # logged as a clock jump. Normal NTP correction is well under this.
     clock_jump_tolerance_s: int = 120
     profile_removal_disallowed: bool = True
+    removal_password: str = ""
     organization: str = "shiftd"
 
 
@@ -344,11 +345,18 @@ def parse_config(data: Dict[str, Any], source_path: Optional[Path] = None) -> Co
         "log_file",
         "clock_jump_tolerance_s",
         "profile_removal_disallowed",
+        "removal_password",
         "organization",
     }
     for key in sorted(set(daemon_table) - known_daemon):
         warnings.append(f"[daemon]: unknown key {key!r}, ignored")
     defaults = DaemonSettings()
+    raw_removal_password = daemon_table.get("removal_password", defaults.removal_password)
+    removal_password = (
+        ""
+        if raw_removal_password == ""
+        else _string(raw_removal_password, "[daemon].removal_password")
+    )
     daemon = DaemonSettings(
         state_file=expand_path(
             daemon_table.get("state_file", str(defaults.state_file)), "[daemon].state_file"
@@ -366,6 +374,7 @@ def parse_config(data: Dict[str, Any], source_path: Optional[Path] = None) -> Co
             "[daemon]",
             defaults.profile_removal_disallowed,
         ),
+        removal_password=removal_password,
         organization=_string(
             daemon_table.get("organization", defaults.organization), "[daemon].organization"
         ),

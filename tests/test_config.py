@@ -41,6 +41,11 @@ class ConfigTest(unittest.TestCase):
         config = make_config(daemon={"removal_pasword": "x"})
         self.assertTrue(any("removal_pasword" in warning for warning in config.warnings))
 
+    def test_removal_password_defaults_to_none_and_cannot_be_blank(self):
+        self.assertEqual(make_config().daemon.removal_password, "")
+        with self.assertRaises(ConfigError):
+            make_config(daemon={"removal_password": " "})
+
 
 if __name__ == "__main__":
     unittest.main()

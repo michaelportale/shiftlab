@@ -397,6 +397,7 @@ class Engine:
             bundle_ids,
             removal_disallowed=self.config.daemon.profile_removal_disallowed,
             organization=self.config.daemon.organization,
+            removal_password=self.config.daemon.removal_password,
         )
 
         installed = wanted in present if listing.ok else False
