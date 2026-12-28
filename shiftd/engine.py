@@ -268,7 +268,7 @@ class Engine:
                 "is a factory reset waiting to happen. Pass --for."
             )
 
-        self.config.bundle_ids(blocklist)  # raises with a useful message if unknown
+        apps = self.config.bundle_ids(blocklist)  # raises with a useful message if unknown
         if self.store.current is not None:
             self.store.end_shift("superseded")
         shift = self.store.start_shift(
@@ -278,6 +278,7 @@ class Engine:
             locked=bool(locked),
             profile_identifier=profiles.identifier_for(blocklist),
             duration_s=duration_s,
+            bundle_ids=apps,
         )
         return shift
 
@@ -341,6 +342,7 @@ class Engine:
                 locked=target.locked,
                 profile_identifier=target.identifier,
                 duration_s=target.duration_s,
+                bundle_ids=self.config.bundle_ids(target.blocklist),
             )
             report.act(
                 f"started {target.rule} ({target.blocklist})"
@@ -383,7 +385,12 @@ class Engine:
         if target is None:
             return
 
-        bundle_ids = self.config.bundle_ids(target.blocklist)
+        shift = self.store.current
+        bundle_ids = (
+            self._shift_apps(shift)
+            if shift is not None
+            else list(self.config.bundle_ids(target.blocklist))
+        )
         path, digest = profiles.build_to(
             self.profile_dir,
             target.blocklist,
@@ -392,7 +399,6 @@ class Engine:
             organization=self.config.daemon.organization,
         )
 
-        shift = self.store.current
         installed = wanted in present if listing.ok else False
         content_matches = bool(shift and shift.content_hash == digest)
         if installed and content_matches and shift is not None and shift.applied:
@@ -435,6 +441,14 @@ class Engine:
                     error=(result.error or "")[:200],
                 )
             )
+
+    def _shift_apps(self, shift: Shift) -> List[str]:
+        configured = list(self.config.blocklists.get(shift.blocklist, ()))
+        if shift.locked:
+            apps = sorted(set(shift.bundle_ids) | set(configured))
+            shift.bundle_ids = apps
+            return apps
+        return sorted(set(configured)) if configured else list(shift.bundle_ids)
 
     def _verified(self, result: TransportResult, identifier: str, present: bool) -> TransportResult:
         if not result.ok or self.transport.dry_run:

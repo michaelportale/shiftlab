@@ -32,7 +32,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from . import log
 
@@ -101,6 +101,7 @@ class Shift:
     kind: str
     locked: bool
     profile_identifier: str
+    bundle_ids: List[str] = field(default_factory=list)
     content_hash: str = ""
     started_at: float = 0.0
     ends_at: Optional[float] = None
@@ -319,6 +320,7 @@ class StateStore:
         profile_identifier: str,
         duration_s: Optional[float],
         content_hash: str = "",
+        bundle_ids: Sequence[str] = (),
     ) -> Shift:
         now = self.clock.wall()
         shift = Shift(
@@ -327,6 +329,7 @@ class StateStore:
             kind=kind,
             locked=locked,
             profile_identifier=profile_identifier,
+            bundle_ids=sorted(set(bundle_ids)),
             content_hash=content_hash,
             started_at=now,
             ends_at=(now + duration_s) if duration_s is not None else None,

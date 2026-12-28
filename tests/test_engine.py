@@ -7,6 +7,7 @@ minute forever without stacking profiles, and a phone that is not there.
 from __future__ import annotations
 
 import os
+import plistlib
 import tempfile
 import time
 import unittest
@@ -331,6 +332,29 @@ class TestLockedShift(EngineTestCase):
         self.clock.advance(60)
         engine.reconcile()
         self.assertEqual(engine.store.locked_hold().rule, "sleep")
+
+    def apps_on_phone(self):
+        doc = plistlib.loads(self.transport.contents[SOCIAL])
+        return doc["PayloadContent"][0]["blockedAppBundleIDs"]
+
+    def test_config_edits_can_add_apps_to_a_locked_shift_but_not_remove_them(self):
+        engine = self.build(at="2026-09-15 22:31")
+        engine.reconcile()
+        engine.config = make_config([SLEEP_RULE], blocklists={"social": ["tv.twitch"]})
+        engine.reconcile()
+        self.assertEqual(
+            self.apps_on_phone(), ["com.burbn.instagram", "com.reddit.Reddit", "tv.twitch"]
+        )
+
+    def test_deleting_the_blocklist_does_not_release_a_locked_shift(self):
+        engine = self.build(at="2026-09-15 22:31")
+        engine.reconcile()
+        engine.config = make_config([])
+        del engine.config.blocklists["social"]
+        self.transport.drop_profile(SOCIAL)
+        report = engine.reconcile()
+        self.assertTrue(report.ok, report.errors)
+        self.assertEqual(self.apps_on_phone(), ["com.burbn.instagram", "com.reddit.Reddit"])
 
 
 class TestManualShifts(EngineTestCase):

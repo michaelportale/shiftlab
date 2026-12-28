@@ -91,6 +91,16 @@ class TestPersistence(StateTestCase):
         store.save()
         self.assertFalse(self.path.exists())
 
+    def test_locked_shift_from_an_older_state_file_survives(self):
+        self.start()
+        self.store.save()
+        data = json.loads(self.path.read_text())
+        del data["skipped"], data["current"]["bundle_ids"]
+        self.path.write_text(json.dumps(data))
+        reloaded = StateStore(self.path, clock=self.clock)
+        reloaded.load()
+        self.assertEqual(reloaded.locked_hold().remaining_s, 3600.0)
+
 
 class TestClock(StateTestCase):
     def test_first_tick_credits_nothing(self):
