@@ -282,13 +282,7 @@ def cmd_doctor(args: argparse.Namespace, engine: Engine) -> int:
 
     listing = engine.transport.list_profiles()
     if listing.ok:
-        ours = [
-            identifier
-            for identifier in (
-                entry.get("PayloadIdentifier", "") for entry in (listing.data or [])
-            )
-            if identifier.startswith(profiles.BASE_ID)
-        ]
+        ours = [i for i in (listing.data or []) if i.startswith(profiles.BASE_ID)]
         line("shiftd profiles on device", True, ", ".join(ours) if ours else "none")
     else:
         line("profile list", None, listing.summary())

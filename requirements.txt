@@ -1,4 +1,6 @@
-pymobiledevice3>=4.14
+# shiftd/transport.py matches this version's commands and error text exactly.
+# Before changing it, re-check both and rerun the hardware checklist.
+pymobiledevice3==11.12.5
 
 # pinned: Apple p12 files need the BER fallback, which cryptography warns
 # may become an exception in a future release

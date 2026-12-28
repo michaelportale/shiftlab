@@ -62,8 +62,6 @@ class FakeTransport:
         self.calls: List[str] = []
         self.installs: List[str] = []
         self.removals: List[str] = []
-        self.last_via = "fake"
-        self.last_binding = "fake"
         self.dry_run = False
         # Set to force real (non unreachable) failures.
         self.fail_install: Optional[str] = None
@@ -97,11 +95,9 @@ class FakeTransport:
             return self._unreachable()
         if self.fail_list:
             return TransportResult(False, "fake", None, self.fail_list)
-        return TransportResult(
-            True, "fake", [{"PayloadIdentifier": ident} for ident in sorted(self.installed)]
-        )
+        return TransportResult(True, "fake", sorted(self.installed))
 
-    def install_profile(self, path: Path, keybag: Optional[Path] = None) -> TransportResult:
+    def install_profile(self, path: Path) -> TransportResult:
         self.calls.append("install_profile")
         if not self.reachable_flag:
             return self._unreachable()
@@ -110,7 +106,7 @@ class FakeTransport:
         identifier = _identifier_from_path(path)
         self.installed.add(identifier)
         self.installs.append(identifier)
-        return TransportResult(True, "fake", binding="fake.install")
+        return TransportResult(True, "fake")
 
     def remove_profile(self, identifier: str) -> TransportResult:
         self.calls.append("remove_profile")
@@ -118,7 +114,7 @@ class FakeTransport:
             return self._unreachable()
         self.installed.discard(identifier)
         self.removals.append(identifier)
-        return TransportResult(True, "fake", binding="fake.remove")
+        return TransportResult(True, "fake")
 
     def is_supervised(self) -> TransportResult:
         return TransportResult(True, "fake", True)

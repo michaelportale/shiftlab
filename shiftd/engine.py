@@ -33,7 +33,7 @@ from typing import Dict, List, Optional, Tuple
 from . import log, profiles
 from .config import DAYS, Config, Rule, format_duration
 from .state import Shift, StateStore, SystemClock
-from .transport import Transport, installed_identifiers
+from .transport import Transport
 
 _LOG = log.get("engine")
 
@@ -319,7 +319,7 @@ class Engine:
     def _converge(self, target: Optional[Target], report: ReconcileReport) -> None:
         """Make the device match `target`. Only writes when something differs."""
         listing = self.transport.list_profiles()
-        report.via = self.transport.last_via
+        report.via = listing.via
         if not listing.ok:
             report.device_reachable = False if listing.unreachable else None
             if listing.unreachable:
@@ -334,7 +334,7 @@ class Engine:
             # absent, so fall through and let the upsert sort it out.
             report.errors.append(f"profile list failed: {listing.error[:200]}")
 
-        present = set(installed_identifiers(listing.data)) if listing.ok else set()
+        present = set(listing.data) if listing.ok else set()
         if listing.ok:
             report.device_reachable = True
             self.store.mark_seen_on_device()
@@ -369,8 +369,8 @@ class Engine:
             return
 
         why = "missing from device" if not installed else ("content changed" if not content_matches else "unconfirmed")
-        result = self.transport.install_profile(path, keybag=self.config.keybag)
-        report.via = self.transport.last_via
+        result = self.transport.install_profile(path)
+        report.via = result.via
         if result.ok:
             self.store.mark_applied(digest)
             report.act(
@@ -383,7 +383,6 @@ class Engine:
                     apps=len(bundle_ids),
                     reason=why,
                     via=result.via,
-                    binding=result.binding or "-",
                 )
             )
         else:
@@ -404,7 +403,7 @@ class Engine:
 
     def _remove(self, identifier: str, report: ReconcileReport, reason: str) -> None:
         result = self.transport.remove_profile(identifier)
-        report.via = self.transport.last_via
+        report.via = result.via
         if result.ok:
             report.act(f"removed {identifier} ({reason})")
             _LOG.info(log.kv("reconcile.removed", identifier=identifier, reason=reason, via=result.via))
