@@ -316,10 +316,11 @@ Plain `profile remove`, no keybag, removed a profile carrying
 
 **This is the asymmetry the design rests on.** The phone cannot undo a shift.
 The Mac can, with one command and no supervision identity needed at the removal
-step. Keep it somewhere findable:
+step. Keep it somewhere findable (see [RECOVERY.md](RECOVERY.md#1-emergency-unshift)
+for the full procedure including stopping launchd):
 
 ```sh
-pymobiledevice3 profile remove com.shiftd.blocklist
+pymobiledevice3 profile remove com.shiftd.block.<blocklist>
 ```
 
 ## Verified component by component

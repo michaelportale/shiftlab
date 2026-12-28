@@ -30,21 +30,18 @@ something you need right now. Commands first, reasoning after.
 The daemon is wedged, uninstalled, mid-refactor, or you just do not trust it.
 Remove the profile by hand from the Mac.
 
-### Find the profile
-
 ```sh
 cd ~/Projects/shiftlab && source .venv/bin/activate
-pymobiledevice3 profile list
+launchctl bootout gui/$(id -u)/com.shiftd.agent     # or the next pass puts it back
+rm ~/.local/state/shiftd/state.json                 # release the lock ([daemon].state_file)
+pymobiledevice3 profile list | grep -o 'com\.shiftd\.block\.[A-Za-z0-9._-]*' | sort -u
+pymobiledevice3 profile remove com.shiftd.block.<blocklist>    # an id printed above
+pymobiledevice3 profile list                        # check it is gone
 ```
 
-This returns the installed profiles with their `PayloadIdentifier` values. Find
-the one the daemon installs.
-
-### Remove it
-
-```sh
-pymobiledevice3 profile remove com.yourdomain.shift.block
-```
+`profile remove` prints nothing and exits 0 even when the id is wrong. Only the
+second list proves it worked. If bootout says the agent is not loaded, carry on.
+Loading the agent again during a schedule window starts that shift again.
 
 **The argument is the `PayloadIdentifier`, not a filename and not the
 `PayloadDisplayName`.** This is the single most common mistake under pressure.
@@ -55,27 +52,16 @@ Icons come back within a few seconds. No reboot needed.
 
 ### If removal is refused
 
-If the profile carries `PayloadRemovalDisallowed`, removal may require the
-supervision keybag. The CLI signature for `remove` on current pymobiledevice3
-takes only the identifier and has no `--keybag` option, unlike `install`:
+Plain `profile remove` without a keybag was verified against a
+`PayloadRemovalDisallowed` profile on a supervised phone on 2026-09-16 (see
+[FINDINGS.md](FINDINGS.md#emergency-exit-confirmed)). The CLI signature for
+`remove` on current pymobiledevice3 takes only the identifier and has no
+`--keybag` option, unlike `install`:
 
 ```
 profile install  <profiles...> [--keybag PATH]
 profile remove   <name>
 ```
-
-**Unverified, and you should test this deliberately rather than discover it on
-a bad day:** whether an unkeybagged `profile remove` succeeds against a profile
-installed with `PayloadRemovalDisallowed: true` on a supervised device. This is
-exactly what ShiftLab check 10 measures. Run it and write the answer here:
-
-```
-profile remove against PayloadRemovalDisallowed profile:  [ ] works  [ ] refused
-tested on iOS ____  pymobiledevice3 ____  date ________
-```
-
-If it is refused, your only Mac-side removal path needs the keybag, and section
-3 becomes much more important.
 
 Check your installed CLI before trusting any flag in this document:
 
@@ -409,16 +395,16 @@ carries `PayloadRemovalDisallowed`.
 Remove strays one at a time by identifier:
 
 ```sh
-pymobiledevice3 profile remove com.yourdomain.shift.block.20260914
+pymobiledevice3 profile remove com.shiftd.block.<blocklist>
 ```
 
 Scripted sweep of everything matching your prefix. Read the list first, then
 run it:
 
 ```sh
-pymobiledevice3 profile list | grep -o 'com\.yourdomain\.shift[^"]*' | sort -u
+pymobiledevice3 profile list | grep -o 'com\.shiftd\.block\.[A-Za-z0-9._-]*' | sort -u
 # eyeball that list, then:
-pymobiledevice3 profile list | grep -o 'com\.yourdomain\.shift[^"]*' | sort -u \
+pymobiledevice3 profile list | grep -o 'com\.shiftd\.block\.[A-Za-z0-9._-]*' | sort -u \
   | while read -r id; do echo "removing $id"; pymobiledevice3 profile remove "$id"; done
 ```
 

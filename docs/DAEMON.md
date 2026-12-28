@@ -206,6 +206,7 @@ In rough order of how much you should have to mean it.
    rm ~/.local/state/shiftd/state.json                 # release the lock
    python -m shiftd doctor                             # confirm what is still installed
    pymobiledevice3 profile remove com.shiftd.block.<blocklist>
+   pymobiledevice3 profile list                        # check it is gone
    ```
 
    Removing the profile without booting out the agent achieves nothing: the

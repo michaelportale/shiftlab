@@ -117,8 +117,10 @@ python -m shiftd doctor
 Build the blocklist from real bundle ids using `docs/BUNDLE-IDS.md`, point
 `config.toml` at it, load the launchd agent per `docs/DAEMON.md`.
 
-Keep this findable, it is your only exit once a locked shift is running:
+Keep this findable, it is your only exit once a locked shift is running (see
+[RECOVERY.md](RECOVERY.md#1-emergency-unshift) for the full procedure including
+stopping launchd):
 
 ```sh
-pymobiledevice3 profile remove com.shiftd.blocklist
+pymobiledevice3 profile remove com.shiftd.block.<blocklist>
 ```
