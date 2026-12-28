@@ -15,11 +15,12 @@ locked shift is active.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, Dict, List, Optional
 
 from . import __version__, log, profiles
 from .config import (
@@ -39,6 +40,8 @@ EXIT_OK = 0
 EXIT_FAIL = 1
 EXIT_CONFIG = 2
 EXIT_LOCKED = 3
+
+MUTATING = ("shift", "unshift", "reconcile")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -93,8 +96,8 @@ def _engine(args: argparse.Namespace, config: Config) -> Engine:
     log.setup(config.daemon.log_file, verbose=args.verbose)
     state_path = args.state or config.daemon.state_file
     clock = SystemClock()
-    store = StateStore(state_path, clock=clock, read_only=bool(args.dry_run))
-    store.load()
+    read_only = bool(args.dry_run) or args.command not in MUTATING
+    store = StateStore(state_path, clock=clock, read_only=read_only)
     transport = Transport(udid=config.udid, keybag=config.keybag, dry_run=bool(args.dry_run))
     return Engine(config, store, transport, clock=clock)
 
@@ -299,6 +302,16 @@ def cmd_doctor(args: argparse.Namespace, engine: Engine) -> int:
     return EXIT_OK if problems == 0 else EXIT_FAIL
 
 
+COMMANDS: Dict[str, Callable[[argparse.Namespace, Engine], int]] = {
+    "status": cmd_status,
+    "shift": cmd_shift,
+    "unshift": cmd_unshift,
+    "schedule": cmd_schedule_list,
+    "reconcile": cmd_reconcile,
+    "doctor": cmd_doctor,
+}
+
+
 # ---------------------------------------------------------------------------
 # entry point
 # ---------------------------------------------------------------------------
@@ -311,23 +324,20 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"config error: {exc}", file=sys.stderr)
         return EXIT_CONFIG
 
+    handler = COMMANDS.get(args.command)
+    if handler is None:
+        print(f"unknown command {args.command!r}", file=sys.stderr)
+        return EXIT_FAIL
+
     engine = _engine(args, config)
     if args.dry_run:
         print("dry run: nothing will be written to the phone or to the state file")
 
+    guard = contextlib.nullcontext() if engine.store.read_only else engine.store.lock()
     try:
-        if args.command == "status":
-            return cmd_status(args, engine)
-        if args.command == "shift":
-            return cmd_shift(args, engine)
-        if args.command == "unshift":
-            return cmd_unshift(args, engine)
-        if args.command == "schedule":
-            return cmd_schedule_list(args, engine)
-        if args.command == "reconcile":
-            return cmd_reconcile(args, engine)
-        if args.command == "doctor":
-            return cmd_doctor(args, engine)
+        with guard:
+            engine.store.load()
+            return handler(args, engine)
     except LockedShiftActive as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return EXIT_LOCKED
@@ -336,6 +346,3 @@ def main(argv: Optional[List[str]] = None) -> int:
         return EXIT_FAIL
     except KeyboardInterrupt:
         return EXIT_FAIL
-
-    print(f"unknown command {args.command!r}", file=sys.stderr)
-    return EXIT_FAIL

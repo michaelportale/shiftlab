@@ -26,13 +26,16 @@ as a clock jump in the history whether or not it changes the outcome.
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
+import sys
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, Iterator, List, Optional, Sequence
 
 from . import log
 
@@ -193,6 +196,22 @@ class StateStore:
 
     # -- persistence -------------------------------------------------------
 
+    @contextlib.contextmanager
+    def lock(self) -> Iterator[None]:
+        """Hold an exclusive flock on `<state>.lock` for the duration of a command."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path = self.path.with_suffix(self.path.suffix + ".lock")
+        with open(lock_path, "a+") as handle:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print("waiting for another shiftd command to finish", file=sys.stderr)
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
     def load(self) -> State:
         if not self.path.exists():
             self.state = State()
@@ -206,6 +225,11 @@ class StateStore:
             # Corrupt state ends any active shift, including a locked one. That is
             # a real hole and it is documented in docs/DAEMON.md. Keep the file so
             # it can be inspected rather than overwriting the evidence.
+            if self.read_only:
+                _LOG.error(log.kv("state.corrupt", path=str(self.path), backup="-", error=str(exc)))
+                self.state = State()
+                self.loaded_from_disk = False
+                return self.state
             backup = self.path.with_suffix(self.path.suffix + f".corrupt-{int(time.time())}")
             try:
                 self.path.replace(backup)
