@@ -309,6 +309,29 @@ class TestLockedShift(EngineTestCase):
         self.assertEqual(report.target.blocklist, "social")
         self.assertIsNotNone(engine.store.current)
 
+    def test_locked_window_takes_over_from_an_unlocked_shift(self):
+        engine = self.build(at="2026-09-15 22:29")
+        engine.start("games")
+        engine.reconcile()
+        self.clock.advance(60)
+        engine.reconcile()
+        self.assertIsNotNone(engine.store.locked_hold())
+        self.assertEqual(self.transport.installed, {SOCIAL})
+
+    def test_unlocked_window_does_not_take_over(self):
+        engine = self.build(rules=[WORKDAY_RULE], at="2026-09-15 08:59")
+        engine.start("games", duration_s=3600)
+        self.clock.advance(120)
+        self.assertEqual(engine.reconcile().target.blocklist, "games")
+
+    def test_takeover_is_recorded_even_when_the_phone_is_away(self):
+        engine = self.build(at="2026-09-15 22:29")
+        engine.start("games")
+        self.transport.reachable_flag = False
+        self.clock.advance(60)
+        engine.reconcile()
+        self.assertEqual(engine.store.locked_hold().rule, "sleep")
+
 
 class TestManualShifts(EngineTestCase):
     def test_shift_by_blocklist_name(self):
@@ -360,6 +383,32 @@ class TestManualShifts(EngineTestCase):
         engine.start("social", duration_s=90 * 60, locked=True)
         engine.reconcile()
         self.assertEqual(engine.store.current.remaining_s, 90 * 60)
+
+    def test_unshift_skips_the_rest_of_an_unlocked_window_only(self):
+        engine = self.build(rules=[WORKDAY_RULE], at="2026-09-15 10:00")
+        engine.reconcile()
+        engine.unshift()
+        self.assertIsNone(engine.reconcile().target)
+        reloaded = StateStore(self.store.path, clock=self.clock)  # launchd's next pass
+        reloaded.load()
+        engine.store = reloaded
+        self.clock.advance(60)
+        self.assertIsNone(engine.reconcile().target)
+        self.clock.advance(24 * 3600)  # Wednesday 10:01
+        self.assertEqual(engine.reconcile().target.rule, "workday")
+
+    def test_locked_window_cannot_be_skipped(self):
+        engine = self.build(at="2026-09-15 22:31")
+        engine.start("games", duration_s=3600)
+        engine.unshift()
+        self.assertEqual(engine.reconcile().target.rule, "sleep")
+
+    def test_locking_a_skipped_rule_enforces_it_again(self):
+        engine = self.build(rules=[WORKDAY_RULE], at="2026-09-15 10:00")
+        engine.reconcile()
+        engine.unshift()
+        engine.config = make_config([dict(WORKDAY_RULE, locked=True)])
+        self.assertEqual(engine.reconcile().target.rule, "workday")
 
 
 class TestClockChanges(EngineTestCase):

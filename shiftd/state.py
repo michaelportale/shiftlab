@@ -146,6 +146,7 @@ class State:
     version: int = STATE_VERSION
     current: Optional[Shift] = None
     clock: ClockState = field(default_factory=ClockState)
+    skipped: Dict[str, float] = field(default_factory=dict)
     history: List[Dict[str, Any]] = field(default_factory=list)
     updated_at: float = 0.0
 
@@ -154,6 +155,7 @@ class State:
             "version": self.version,
             "current": self.current.to_dict() if self.current else None,
             "clock": asdict(self.clock),
+            "skipped": dict(self.skipped),
             "history": self.history[-HISTORY_LIMIT:],
             "updated_at": self.updated_at,
             "updated_at_iso": iso(self.updated_at),
@@ -168,6 +170,7 @@ class State:
             version=int(data.get("version", STATE_VERSION)),
             current=Shift.from_dict(current) if isinstance(current, dict) else None,
             clock=ClockState(**{k: v for k, v in clock_raw.items() if k in clock_fields}),
+            skipped={str(k): float(v) for k, v in (data.get("skipped") or {}).items()},
             history=list(data.get("history") or []),
             updated_at=float(data.get("updated_at") or 0.0),
         )

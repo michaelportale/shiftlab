@@ -169,8 +169,12 @@ class Engine:
     def active_schedule(self) -> Optional[Tuple[Rule, float]]:
         """Highest precedence schedule window covering now."""
         now = self.now_local()
+        wall = self.clock.wall()
+        skipped = self.store.state.skipped
         candidates: List[Tuple[Rule, float]] = []
         for rule in self.config.schedules():
+            if not rule.locked and skipped.get(rule.name, 0) > wall:
+                continue
             remaining = schedule_remaining(rule, now)
             if remaining is not None and remaining > 0:
                 candidates.append((rule, remaining))
@@ -182,11 +186,22 @@ class Engine:
     def desired(self) -> Optional[Target]:
         """What should be blocked right now, given state and config.
 
-        An active shift holds until its budget runs out. A schedule window only
-        gets to start a shift when nothing is already running.
+        An active shift holds until its budget runs out, unless it is unlocked
+        and a locked schedule window is active.
         """
         shift = self.store.current
         if shift is not None and not shift.expired:
+            if not shift.locked:
+                scheduled = self.active_schedule()
+                if scheduled is not None and scheduled[0].locked:
+                    rule, remaining = scheduled
+                    return Target(
+                        blocklist=rule.blocklist,
+                        rule=rule.name,
+                        kind=rule.kind,
+                        locked=rule.locked,
+                        duration_s=remaining,
+                    )
             return Target(
                 blocklist=shift.blocklist,
                 rule=shift.rule,
@@ -271,6 +286,14 @@ class Engine:
         held = self.store.locked_hold()
         if held is not None:
             raise LockedShiftActive(held, held.remaining_s)
+        now = self.now_local()
+        wall = self.clock.wall()
+        for rule in self.config.schedules():
+            if rule.locked:
+                continue
+            remaining = schedule_remaining(rule, now)
+            if remaining is not None and remaining > 0:
+                self.store.state.skipped[rule.name] = wall + remaining
         shift = self.store.current
         if shift is None:
             return None
@@ -299,6 +322,16 @@ class Engine:
 
         target = self.desired()
         report.target = target
+
+        if (
+            target is not None
+            and self.store.current is not None
+            and target.locked
+            and not self.store.current.locked
+        ):
+            old = self.store.end_shift("superseded")
+            if old is not None:
+                report.act(f"ended {old.rule} ({old.blocklist}), superseded by {target.rule}")
 
         if target is not None and self.store.current is None:
             self.store.start_shift(
