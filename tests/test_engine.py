@@ -369,5 +369,33 @@ class TestDryRun(EngineTestCase):
         self.assertIn("would do", report.render())
 
 
+class TestWritesAreVerified(EngineTestCase):
+    def test_install_that_exits_0_without_landing_is_an_error(self):
+        engine = self.build(at="2026-09-15 22:31")
+        self.transport.lies = True
+        report = engine.reconcile()
+        self.assertFalse(report.ok)
+        self.assertFalse(engine.store.current.applied)
+
+    def test_removal_that_exits_0_without_removing_is_an_error(self):
+        engine = self.build(at="2026-09-15 12:00", installed={SOCIAL})
+        self.transport.lies = True
+        self.assertFalse(engine.reconcile().ok)
+
+    def test_phone_leaving_before_the_check_leaves_the_install_unconfirmed(self):
+        engine = self.build(at="2026-09-15 22:31")
+        install = self.transport.install_profile
+
+        def install_then_leave(path):
+            result = install(path)
+            self.transport.reachable_flag = False
+            return result
+
+        self.transport.install_profile = install_then_leave
+        report = engine.reconcile()
+        self.assertTrue(report.ok, report.errors)
+        self.assertFalse(engine.store.current.applied)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -33,7 +33,7 @@ from typing import Dict, List, Optional, Tuple
 from . import log, profiles
 from .config import DAYS, Config, Rule, format_duration
 from .state import Shift, StateStore, SystemClock
-from .transport import Transport
+from .transport import Transport, TransportResult
 
 _LOG = log.get("engine")
 
@@ -369,7 +369,7 @@ class Engine:
             return
 
         why = "missing from device" if not installed else ("content changed" if not content_matches else "unconfirmed")
-        result = self.transport.install_profile(path)
+        result = self._verified(self.transport.install_profile(path), wanted, present=True)
         report.via = result.via
         if result.ok:
             self.store.mark_applied(digest)
@@ -401,8 +401,24 @@ class Engine:
                 )
             )
 
+    def _verified(self, result: TransportResult, identifier: str, present: bool) -> TransportResult:
+        if not result.ok or self.transport.dry_run:
+            return result
+        check = self.transport.list_profiles()
+        if not check.ok:
+            return check
+        found = identifier in set(check.data)
+        if found != present:
+            state = "not" if present else "still"
+            return TransportResult(
+                False, result.via, error=f"exited 0 but {identifier} is {state} on the phone"
+            )
+        return result
+
     def _remove(self, identifier: str, report: ReconcileReport, reason: str) -> None:
-        result = self.transport.remove_profile(identifier)
+        result = self._verified(
+            self.transport.remove_profile(identifier), identifier, present=False
+        )
         report.via = result.via
         if result.ok:
             report.act(f"removed {identifier} ({reason})")

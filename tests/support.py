@@ -59,10 +59,12 @@ class FakeTransport:
     def __init__(self, reachable: bool = True, installed: Optional[Set[str]] = None):
         self.reachable_flag = reachable
         self.installed: Set[str] = set(installed or set())
+        self.contents: Dict[str, bytes] = {}
         self.calls: List[str] = []
         self.installs: List[str] = []
         self.removals: List[str] = []
         self.dry_run = False
+        self.lies = False
         # Set to force real (non unreachable) failures.
         self.fail_install: Optional[str] = None
         self.fail_list: Optional[str] = None
@@ -104,16 +106,21 @@ class FakeTransport:
         if self.fail_install:
             return TransportResult(False, "fake", None, self.fail_install)
         identifier = _identifier_from_path(path)
-        self.installed.add(identifier)
         self.installs.append(identifier)
+        if not self.lies:
+            self.installed.add(identifier)
+            if Path(path).exists():
+                self.contents[identifier] = Path(path).read_bytes()
         return TransportResult(True, "fake")
 
     def remove_profile(self, identifier: str) -> TransportResult:
         self.calls.append("remove_profile")
         if not self.reachable_flag:
             return self._unreachable()
-        self.installed.discard(identifier)
         self.removals.append(identifier)
+        if not self.lies:
+            self.installed.discard(identifier)
+            self.contents.pop(identifier, None)
         return TransportResult(True, "fake")
 
     def is_supervised(self) -> TransportResult:
